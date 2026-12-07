@@ -1291,6 +1291,10 @@ class AnnotationOverlayPresenter(
                                 ActiveMoreToolShortcut.RULER -> engineController.toggleRuler()
                                 ActiveMoreToolShortcut.ZOOM -> engineController.resetZoom()
                                 ActiveMoreToolShortcut.FOCUS -> engineController.exitFocusMode()
+                                ActiveMoreToolShortcut.SPEED,
+                                ActiveMoreToolShortcut.TAPER,
+                                ActiveMoreToolShortcut.TAPE ->
+                                    engineController.switchToPreviousTool(preserveSelection = true)
                             }
                         },
                         onUndo = { engineController.undo() },

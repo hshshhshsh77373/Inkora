@@ -369,6 +369,7 @@ class AnnotationInkCanvasView(
                         AnnotationTool.PEN,
                         AnnotationTool.SPEED,
                         AnnotationTool.TAPER,
+                        AnnotationTool.TAPE,
                         AnnotationTool.SHAPE,
                         AnnotationTool.LASSO
                     ) &&

@@ -113,7 +113,7 @@ import kotlin.math.sin
 
 enum class ToolbarDockEdge { NONE, LEFT, RIGHT }
 
-enum class ActiveMoreToolShortcut { FILL, RULER, ZOOM, FOCUS }
+enum class ActiveMoreToolShortcut { FILL, RULER, ZOOM, FOCUS, SPEED, TAPER, TAPE }
 
 data class SavedToolbarState(
     val xPx: Float,
@@ -484,7 +484,7 @@ fun AnnotationToolDialogWindowContent(
                 style = uiState.tapeStyle,
                 onApply = { style ->
                     controller.updateTapeStyle(style)
-                    controller.selectTool(AnnotationTool.TAPE)
+                    controller.selectTool(AnnotationTool.TAPE, preserveSelection = true)
                 },
                 onRevealAll = { controller.setAllTapesPeeled(true) },
                 onCoverAll = { controller.setAllTapesPeeled(false) },
@@ -1053,7 +1053,10 @@ private fun ToolbarToolsItems(
         ActiveMoreToolShortcut.ZOOM.takeIf {
             uiState.activeTool == AnnotationTool.PAN || kotlin.math.abs(uiState.zoom - 1f) > 0.03f
         },
-        ActiveMoreToolShortcut.FOCUS.takeIf { uiState.isFocusMode }
+        ActiveMoreToolShortcut.FOCUS.takeIf { uiState.isFocusMode },
+        ActiveMoreToolShortcut.SPEED.takeIf { uiState.activeTool == AnnotationTool.SPEED },
+        ActiveMoreToolShortcut.TAPER.takeIf { uiState.activeTool == AnnotationTool.TAPER },
+        ActiveMoreToolShortcut.TAPE.takeIf { uiState.activeTool == AnnotationTool.TAPE }
     )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1156,6 +1159,9 @@ private fun ActiveMoreToolShortcutButton(
         ActiveMoreToolShortcut.RULER -> "Ruler"
         ActiveMoreToolShortcut.ZOOM -> "Zoom / Pan"
         ActiveMoreToolShortcut.FOCUS -> "Focus"
+        ActiveMoreToolShortcut.SPEED -> "Speed"
+        ActiveMoreToolShortcut.TAPER -> "Taper"
+        ActiveMoreToolShortcut.TAPE -> "Tape"
     }
 
     PixelSurfaceBox(
@@ -1185,6 +1191,9 @@ private fun ActiveMoreToolShortcutButton(
             ActiveMoreToolShortcut.RULER -> PixelMtRulerIcon(Modifier.size(16.dp))
             ActiveMoreToolShortcut.ZOOM -> PixelMtZoomIcon(Modifier.size(16.dp))
             ActiveMoreToolShortcut.FOCUS -> PixelMtFocusIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.SPEED -> PixelMtSpeedIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.TAPER -> PixelMtTaperIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.TAPE -> PixelMtTapeIcon(Modifier.size(16.dp))
         }
     }
 }

@@ -296,6 +296,51 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `speed and taper activation preserve lasso selection for selection actions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.setSelection(strokeIds = setOf("selected-stroke"))
+        controller.applyBrushEffect(AnnotationTool.SPEED, controller.state.value.selectedBrush)
+
+        assertEquals(AnnotationTool.SPEED, controller.state.value.activeTool)
+        assertEquals(setOf("selected-stroke"), controller.state.value.selectedStrokeIds)
+        assertTrue(controller.state.value.hasSelection)
+
+        controller.applyBrushEffect(AnnotationTool.TAPER, controller.state.value.selectedBrush)
+
+        assertEquals(AnnotationTool.TAPER, controller.state.value.activeTool)
+        assertEquals(setOf("selected-stroke"), controller.state.value.selectedStrokeIds)
+        assertTrue(controller.state.value.hasSelection)
+    }
+
+    @Test
+    fun `tape activation and shortcut deactivation preserve lasso selection`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.selectTool(AnnotationTool.LASSO)
+        controller.setSelection(strokeIds = setOf("selected-stroke"))
+        controller.selectTool(AnnotationTool.TAPE, preserveSelection = true)
+
+        assertEquals(AnnotationTool.TAPE, controller.state.value.activeTool)
+        assertTrue(controller.state.value.hasSelection)
+
+        controller.switchToPreviousTool(preserveSelection = true)
+
+        assertEquals(AnnotationTool.LASSO, controller.state.value.activeTool)
+        assertEquals(setOf("selected-stroke"), controller.state.value.selectedStrokeIds)
+    }
+
+    @Test
     fun `tape style persists and tape peeling participates in undo history`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)

@@ -302,9 +302,9 @@ class AnnotationEngineController(context: Context) {
         onCanvasInvalidated?.invoke()
     }
 
-    fun switchToPreviousTool() {
+    fun switchToPreviousTool(preserveSelection: Boolean = false) {
         val target = if (previousTool == _state.value.activeTool) AnnotationTool.PEN else previousTool
-        selectTool(target, closeDialog = true)
+        selectTool(target, closeDialog = true, preserveSelection = preserveSelection)
     }
 
     fun openDialog(dialog: AnnotationToolDialogType?) {
@@ -417,7 +417,7 @@ class AnnotationEngineController(context: Context) {
                 scale = current.scale
             )
         }
-        selectTool(tool)
+        selectTool(tool, preserveSelection = true)
     }
 
     fun updateTapeStyle(style: InkTapeStyle) {
