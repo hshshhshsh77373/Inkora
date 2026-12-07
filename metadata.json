@@ -1,0 +1,8 @@
+{
+  "name": "Inkora",
+  "description": "Global floating screen annotation and screenshot utility with Quick Settings control, custom folder & session management, floating gallery, and Google Files integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

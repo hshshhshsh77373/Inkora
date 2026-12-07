@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp golden pixel folder -->
+    <path
+        android:fillColor="#261C08"
+        android:pathData="M3,6.5L4.5,5H9.5L11.5,7H19.5L21,8.5V18L19.5,19.5H4.5L3,18V6.5Z"
+        android:strokeWidth="2.0"
+        android:strokeColor="#F5BC38"
+        android:strokeLineJoin="miter" />
+    <!-- Crisp plus inside folder -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,10.2V16.4M8.9,13.3H15.1"
+        android:strokeWidth="2.1"
+        android:strokeColor="#F7CF63"
+        android:strokeLineCap="square" />
+</vector>
