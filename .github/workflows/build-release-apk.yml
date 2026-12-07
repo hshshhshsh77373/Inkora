@@ -1,0 +1,50 @@
+name: Build signed release APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.INKORA_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || {
+            echo "Missing repository secret INKORA_KEYSTORE_BASE64"
+            exit 1
+          }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-release-key.jks"
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/my-release-key.jks
+          STORE_PASSWORD: ${{ secrets.INKORA_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.INKORA_KEY_PASSWORD }}
+          KEY_ALIAS: my-key
+        run: bash ./build.sh
+
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Inkora-release-apk
+          path: Inkora-release.apk
+          if-no-files-found: error
