@@ -327,14 +327,27 @@ enum class ShapeKind(val label: String, val closed: Boolean = true) {
     PredefinedProcess("Predefined process", false), InternalStorage("Internal storage", false), Document("Document"), ManualInput("Manual input"),
     ManualOperation("Manual operation"), OffPage("Off-page connector"), Delay("Delay"), Display("Display"),
     SummingJunction("Summing junction", false), OrJunction("Or junction", false), Merge("Merge"),
+    FlowPreparation("Preparation"), MultiDocument("Multiple documents"), FlowDatabase("Database"), DirectAccessStorage("Direct access storage"),
+    StoredData("Stored data"), FlowSort("Sort"),
     BlockRight("Right arrow"), BlockLeft("Left arrow"), BlockUp("Up arrow"), BlockDown("Down arrow"), BlockLeftRight("Left-right arrow"),
     BlockUpDown("Up-down arrow"), BlockFourWay("Four-way arrow"), Chevron("Chevron"), HomePlate("Pentagon arrow"),
     CalloutRect("Speech bubble"), CalloutRounded("Rounded speech bubble"), CalloutOval("Oval speech bubble"), Starburst("Starburst"),
+    Ring("Ring"), FreePolygon("Free polygon"),
+    BentArrow("Bent arrow"), UTurnArrow("U-turn arrow"), NotchedRightArrow("Notched right arrow"),
+    CurvedRightArrow("Curved right arrow"), CurvedLeftArrow("Curved left arrow"), CircularArrow("Circular arrow"),
+    StripedRightArrow("Striped right arrow"), BentUpArrow("Bent-up arrow"), LeftUpArrow("Left-up arrow"),
+    ThoughtBubble("Thought bubble"), LineCallout("Line callout"),
     Hemisphere("Hemisphere"), TriPrism("Triangular prism"), Frustum("Frustum"), Axes2D("Axes", false), Axes3D("3D axes", false),
     NumberGrid("Number grid", false), Angle("Angle", false), RightAngle("Right angle", false), Brace("Curly brace", false), Bracket("Bracket", false), Paren("Parenthesis", false),
+    Tetrahedron("Tetrahedron"), HexagonalPrism("Hexagonal prism"), NumberLine("Number line", false),
     ElbowLine("Elbow connector", false), ElbowArrow("Elbow arrow connector", false), ElbowDouble("Elbow double arrow connector", false),
     SCurve("Curved connector", false), SCurveArrow("Curved arrow connector", false), SCurveDouble("Curved double arrow connector", false),
-    Inheritance("Inheritance", false), Aggregation("Aggregation", false), Composition("Composition", false)
+    RoundedConnector("Rounded connector", false), RoundedArrowConnector("Rounded arrow connector", false), RoundedDoubleArrowConnector("Rounded double arrow connector", false),
+    Inheritance("Inheritance", false), Aggregation("Aggregation", false), Composition("Composition", false),
+    Realization("Realization", false), Dependency("Dependency", false),
+    UmlAssociationElbow("Association elbow", false), UmlInheritanceElbow("Inheritance elbow", false),
+    UmlRealizationElbow("Realization elbow", false), UmlDependencyElbow("Dependency elbow", false),
+    UmlAggregationElbow("Aggregation elbow", false), UmlCompositionElbow("Composition elbow", false)
 }
 
 enum class ShapeLineStyle(val label: String) {

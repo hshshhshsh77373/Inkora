@@ -19,6 +19,7 @@ import com.example.annotation.Ruler
 import com.example.annotation.ShapeGeometry
 import com.example.annotation.ShapeKind
 import com.example.annotation.ShapeLibrary
+import com.example.annotation.SolidPen
 import com.example.annotation.laserAlphaForIdleTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,14 +34,14 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `shape library groups and ordering match Folio`() {
+    fun `shape library groups and ordering match reference presets`() {
         val expected = listOf(
-            "Basic" to "Line Arrow Rectangle RoundedRectangle Square Capsule Ellipse Circle Triangle RightTriangle Diamond Parallelogram Trapezoid Pentagon Hexagon Octagon Star Cross Heart Cloud Pie Crescent Arc WavyLine Curve",
-            "Flowchart" to "Rectangle RoundedRectangle Diamond Parallelogram Capsule Hexagon PredefinedProcess InternalStorage Document ManualInput ManualOperation OffPage Delay Display Cylinder Circle SummingJunction OrJunction Merge Triangle",
-            "Arrows & callouts" to "BlockRight BlockLeft BlockUp BlockDown BlockLeftRight BlockUpDown BlockFourWay Chevron HomePlate CalloutRect CalloutRounded CalloutOval Starburst",
-            "3D & math" to "Cube Cuboid Pyramid Cone Cylinder Sphere Hemisphere TriPrism Frustum Axes2D Axes3D DoubleArrow NumberGrid Angle RightAngle Brace Bracket Paren",
-            "Connectors" to "Line Arrow DoubleArrow ElbowLine ElbowArrow ElbowDouble SCurve SCurveArrow SCurveDouble",
-            "UML" to "Arrow Inheritance Aggregation Composition"
+            "Basic" to "Line Arrow Rectangle RoundedRectangle Square Capsule Ellipse Circle Triangle RightTriangle Diamond Parallelogram Trapezoid Pentagon Hexagon Octagon Star Cross Heart Cloud Pie Crescent Ring FreePolygon Arc WavyLine Curve",
+            "Flowchart" to "Rectangle RoundedRectangle Diamond Parallelogram Capsule Hexagon PredefinedProcess InternalStorage Document ManualInput ManualOperation OffPage Delay Display Cylinder Circle SummingJunction OrJunction Merge FlowPreparation MultiDocument DirectAccessStorage StoredData FlowSort FlowDatabase Triangle",
+            "Arrows & callouts" to "BlockRight BlockLeft BlockUp BlockDown BlockLeftRight BlockUpDown BlockFourWay Chevron HomePlate CalloutRect CalloutRounded CalloutOval Starburst BentArrow UTurnArrow NotchedRightArrow CurvedRightArrow CurvedLeftArrow CircularArrow StripedRightArrow BentUpArrow LeftUpArrow ThoughtBubble LineCallout",
+            "3D & math" to "Cube Cuboid Pyramid Cone Cylinder Sphere Hemisphere TriPrism Frustum Axes2D Axes3D DoubleArrow NumberGrid Angle RightAngle Brace Bracket Paren Tetrahedron HexagonalPrism NumberLine",
+            "Connectors" to "Line Arrow DoubleArrow ElbowLine ElbowArrow ElbowDouble SCurve SCurveArrow SCurveDouble RoundedConnector RoundedArrowConnector RoundedDoubleArrowConnector",
+            "UML" to "Arrow Inheritance Realization Dependency Aggregation Composition UmlAssociationElbow UmlInheritanceElbow UmlRealizationElbow UmlDependencyElbow UmlAggregationElbow UmlCompositionElbow"
         ).map { (group, kinds) -> group to kinds.split(' ') }
 
         assertEquals(
@@ -66,6 +67,26 @@ class ExampleRobolectricTest {
                 points.all { (point, _) -> point.x.isFinite() && point.y.isFinite() }
             )
         }
+    }
+
+    @Test
+    fun `compound presets keep fill holes and dashed UML edges distinct`() {
+        fun coded(kind: ShapeKind) = ShapeGeometry.coded(
+            kind = kind,
+            start = Offset(0.1f, 0.1f),
+            end = Offset(0.9f, 0.9f),
+            width = 400f,
+            height = 700f
+        )
+
+        val ring = coded(ShapeKind.Ring).mapIndexed { index, (point, pressure) ->
+            InkPoint(point.x, point.y, pressure = pressure, elapsedMillis = index.toLong())
+        }
+        assertEquals(2, SolidPen.silhouetteContours(ring, SolidPen.SILHOUETTE).size)
+        assertTrue(coded(ShapeKind.Realization).any { it.second == SolidPen.HIDDEN })
+        assertTrue(coded(ShapeKind.UmlRealizationElbow).any { it.second == SolidPen.HIDDEN })
+        assertTrue(coded(ShapeKind.MultiDocument).count { it.second == SolidPen.LIFT } >= 3)
+        assertFalse(ShapeKind.NumberLine.closed)
     }
 
     @Test

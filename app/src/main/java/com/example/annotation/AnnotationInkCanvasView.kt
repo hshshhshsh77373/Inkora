@@ -36,6 +36,7 @@ class AnnotationInkCanvasView(
         ERASER_LASSO,
         LASER,
         SHAPE,
+        FREE_POLYGON,
         LASSO_SELECT,
         SELECTION_DRAG,
         SELECTION_RESIZE,
@@ -98,6 +99,8 @@ class AnnotationInkCanvasView(
     // Shape state
     private var shapeStartNorm: Offset? = null
     private var shapePreviewStroke: InkStroke? = null
+    private val freePolygonPoints = mutableListOf<Offset>()
+    private var freePolygonLastTapAt = Long.MIN_VALUE / 2
 
     // Lasso & selection drag state
     private val lassoPoints = mutableListOf<Offset>()
@@ -353,6 +356,12 @@ class AnnotationInkCanvasView(
                     else -> ui.activeTool
                 }
 
+                if (freePolygonPoints.isNotEmpty() &&
+                    (effectiveTool != AnnotationTool.SHAPE || ui.shapeKind != ShapeKind.FreePolygon)
+                ) {
+                    finishFreePolygonDraft()
+                }
+
                 if (effectiveTool in setOf(AnnotationTool.PEN, AnnotationTool.SHAPE, AnnotationTool.LASSO) &&
                     ui.hasSelection && beginSelectionTransform(sx, sy, ui, w, h)
                 ) {
@@ -399,9 +408,14 @@ class AnnotationInkCanvasView(
                     AnnotationTool.SHAPE -> {
                         rulerSnapSide = rulerSnapSideAt(sx, sy)
                         val start = drawingNorm(sx, sy, ui, w, h)
-                        gesture = ActiveGesture.SHAPE
-                        shapeStartNorm = start
-                        shapePreviewStroke = buildShapeStroke(start, start, ui, w, h)
+                        if (ui.shapeKind == ShapeKind.FreePolygon) {
+                            gesture = ActiveGesture.FREE_POLYGON
+                            shapePreviewStroke = buildFreePolygonPreview(start, ui)
+                        } else {
+                            gesture = ActiveGesture.SHAPE
+                            shapeStartNorm = start
+                            shapePreviewStroke = buildShapeStroke(start, start, ui, w, h)
+                        }
                         postInvalidateOnAnimation()
                     }
                     AnnotationTool.LASSO -> {
@@ -545,6 +559,10 @@ class AnnotationInkCanvasView(
                     ActiveGesture.SHAPE -> {
                         val start = shapeStartNorm ?: norm
                         shapePreviewStroke = buildShapeStroke(start, drawingNorm(sx, sy, ui, w, h), ui, w, h)
+                        postInvalidateOnAnimation()
+                    }
+                    ActiveGesture.FREE_POLYGON -> {
+                        shapePreviewStroke = buildFreePolygonPreview(drawingNorm(sx, sy, ui, w, h), ui)
                         postInvalidateOnAnimation()
                     }
                     ActiveGesture.LASSO_SELECT -> {
@@ -742,6 +760,14 @@ class AnnotationInkCanvasView(
                         shapePreviewStroke = null
                         rulerSnapSide = null
                     }
+                    ActiveGesture.FREE_POLYGON -> {
+                        if (!cancelled) {
+                            addFreePolygonCorner(drawingNorm(sx, sy, ui, w, h), event.eventTime, ui, w, h)
+                        } else {
+                            shapePreviewStroke = buildFreePolygonPreview(null, ui)
+                        }
+                        rulerSnapSide = null
+                    }
                     ActiveGesture.LASSO_SELECT -> {
                         if (!cancelled && lassoPoints.size >= 3) {
                             val poly = lassoPoints.toList()
@@ -927,6 +953,85 @@ class AnnotationInkCanvasView(
             width = ui.shapeWidth,
             color = ui.inkColor,
             points = pts,
+            engine = "shape-v1",
+            filled = shouldFill,
+            fillColor = if (shouldFill) colorWithAlpha(ui.inkColor, ui.fillOpacity) else null,
+            lineStyle = ui.shapeLineStyle.name.lowercase()
+        )
+    }
+
+    private fun buildFreePolygonPreview(pointer: Offset?, ui: AnnotationUiState): InkStroke? {
+        val points = if (pointer == null) freePolygonPoints.toList() else freePolygonPoints + pointer
+        return points.takeIf { it.size >= 2 }?.let { buildFreePolygonStroke(it, closed = false, ui) }
+    }
+
+    private fun addFreePolygonCorner(point: Offset, eventTime: Long, ui: AnnotationUiState, w: Float, h: Float) {
+        val reach = 20f * density
+        val first = freePolygonPoints.firstOrNull()
+        if (freePolygonPoints.size >= 3 && first != null && freePolygonDistance(point, first, ui, w, h) <= reach) {
+            commitFreePolygon(closed = true, ui)
+            return
+        }
+
+        val last = freePolygonPoints.lastOrNull()
+        val isDoubleTap = last != null &&
+            eventTime - freePolygonLastTapAt <= 320L &&
+            freePolygonDistance(point, last, ui, w, h) <= reach
+        if (isDoubleTap) {
+            if (freePolygonPoints.size >= 2) commitFreePolygon(closed = false, ui)
+            else shapePreviewStroke = buildFreePolygonPreview(null, ui)
+            return
+        }
+
+        freePolygonPoints += point
+        freePolygonLastTapAt = eventTime
+        shapePreviewStroke = buildFreePolygonPreview(null, ui)
+    }
+
+    private fun freePolygonDistance(a: Offset, b: Offset, ui: AnnotationUiState, w: Float, h: Float) =
+        hypot((a.x - b.x) * w * ui.zoom, (a.y - b.y) * h * ui.zoom)
+
+    private fun finishFreePolygonDraft() {
+        val ui = controller.state.value
+        if (freePolygonPoints.size >= 2) commitFreePolygon(closed = false, ui)
+        else {
+            freePolygonPoints.clear()
+            freePolygonLastTapAt = Long.MIN_VALUE / 2
+            shapePreviewStroke = null
+        }
+    }
+
+    private fun commitFreePolygon(closed: Boolean, ui: AnnotationUiState) {
+        if (freePolygonPoints.size >= (if (closed) 3 else 2)) {
+            val stroke = buildFreePolygonStroke(freePolygonPoints.toList(), closed, ui)
+            controller.addStroke(stroke)
+            controller.setSelection(strokeIds = setOf(stroke.id))
+        }
+        freePolygonPoints.clear()
+        freePolygonLastTapAt = Long.MIN_VALUE / 2
+        shapePreviewStroke = null
+    }
+
+    private fun buildFreePolygonStroke(points: List<Offset>, closed: Boolean, ui: AnnotationUiState): InkStroke {
+        val shouldFill = closed && ui.shapeFilled
+        val path = if (closed && points.first() != points.last()) points + points.first() else points
+        val coded = buildList {
+            path.forEachIndexed { index, point ->
+                add(point to if (index == 0) SolidPen.LIFT else SolidPen.EDGE)
+            }
+            if (shouldFill) {
+                add(path.first() to SolidPen.LIFT)
+                path.forEach { add(it to SolidPen.SILHOUETTE) }
+            }
+        }
+        val inkPoints = coded.mapIndexed { index, (point, code) ->
+            InkPoint(point.x, point.y, pressure = code, elapsedMillis = index.toLong())
+        }
+        return InkStroke(
+            brush = "Shape",
+            width = ui.shapeWidth,
+            color = ui.inkColor,
+            points = inkPoints,
             engine = "shape-v1",
             filled = shouldFill,
             fillColor = if (shouldFill) colorWithAlpha(ui.inkColor, ui.fillOpacity) else null,

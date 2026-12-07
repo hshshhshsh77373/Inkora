@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -475,12 +476,23 @@ private fun ShapeMiniGlyph(kind: ShapeKind, tint: Color, modifier: Modifier = Mo
         )
         val solidPath = Path()
         val hiddenPath = Path()
-        pts.zipWithNext { (from, _), (to, code) ->
-            if (code == SolidPen.EDGE || code == SolidPen.HIDDEN) {
-                val target = if (code == SolidPen.EDGE) solidPath else hiddenPath
-                target.moveTo(from.x * size.width, from.y * size.height)
-                target.lineTo(to.x * size.width, to.y * size.height)
+        var previous: Pair<Offset, Float>? = null
+        pts.forEach { (point, code) ->
+            if (code == SolidPen.SILHOUETTE || code == SolidPen.FILLED) {
+                previous = null
+                return@forEach
             }
+            if (code == SolidPen.LIFT) {
+                previous = point to code
+                return@forEach
+            }
+            val from = previous
+            val target = if (code == SolidPen.EDGE) solidPath else hiddenPath
+            if (from == null || from.second != code) {
+                target.moveTo((from?.first ?: point).x * size.width, (from?.first ?: point).y * size.height)
+            }
+            target.lineTo(point.x * size.width, point.y * size.height)
+            previous = point to code
         }
         drawPath(
             path = solidPath,
@@ -490,7 +502,11 @@ private fun ShapeMiniGlyph(kind: ShapeKind, tint: Color, modifier: Modifier = Mo
         drawPath(
             path = hiddenPath,
             color = tint.copy(alpha = 0.45f),
-            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(
+                width = 1.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))
+            )
         )
     }
 }

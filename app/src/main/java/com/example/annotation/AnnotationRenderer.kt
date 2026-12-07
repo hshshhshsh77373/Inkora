@@ -174,25 +174,29 @@ object AnnotationRenderer {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        if (stroke.filled) {
-            val outline = SolidPen.silhouette(stroke.points)
-            if (outline.size >= 3) {
-                val fill = Path().apply {
-                    moveTo(outline[0].x * width, outline[0].y * height)
-                    outline.drop(1).forEach { lineTo(it.x * width, it.y * height) }
+        fun fillContours(code: Float, color: Int, fillType: Path.FillType) {
+            val contours = SolidPen.silhouetteContours(stroke.points, code)
+            if (contours.none { it.size >= 3 }) return
+            val fill = Path().apply {
+                this.fillType = fillType
+                contours.filter { it.size >= 3 }.forEach { contour ->
+                    moveTo(contour[0].x * width, contour[0].y * height)
+                    contour.drop(1).forEach { lineTo(it.x * width, it.y * height) }
                     close()
                 }
-                paint.style = Paint.Style.FILL
-                paint.color = stroke.fillColor ?: stroke.color
-                canvas.drawPath(fill, paint)
             }
+            paint.style = Paint.Style.FILL
+            paint.color = color
+            canvas.drawPath(fill, paint)
         }
+        if (stroke.filled) fillContours(SolidPen.SILHOUETTE, stroke.fillColor ?: stroke.color, Path.FillType.EVEN_ODD)
+        fillContours(SolidPen.FILLED, stroke.color, Path.FillType.WINDING)
         val edges = Path()
         val hidden = Path()
         var previous: InkPoint? = null
         var run = -1f
         for (point in stroke.points) {
-            if (point.pressure == SolidPen.SILHOUETTE) {
+            if (point.pressure == SolidPen.SILHOUETTE || point.pressure == SolidPen.FILLED) {
                 previous = null
                 continue
             }
