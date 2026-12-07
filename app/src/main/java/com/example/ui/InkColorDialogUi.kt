@@ -150,6 +150,12 @@ fun InkColorDialogCard(
             }
         }
 
+        ColorPreviewCard(
+            originalColor = initialColor,
+            color = draftColor,
+            modifier = Modifier.fillMaxWidth()
+        )
+
         if (tab == 0) {
             RecentColorRow(recentColors, draftColor, ::updateColor)
             SwatchMatrix(
@@ -189,6 +195,67 @@ fun InkColorDialogCard(
                 onClick = { onApply(draftColor) },
                 testTag = "ink_color_apply",
                 modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorPreviewCard(
+    originalColor: Int,
+    color: Int,
+    modifier: Modifier = Modifier
+) {
+    val red = AndroidColor.red(color)
+    val green = AndroidColor.green(color)
+    val blue = AndroidColor.blue(color)
+    Row(
+        modifier = modifier
+            .border(1.dp, RetroGoldInner, androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
+            .background(Color(0xFF1A1208), androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
+            .padding(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .background(Color(color))
+                .border(1.5.dp, RetroGoldCream, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .testTag("ink_color_preview")
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(originalColor))
+                    .border(1.dp, RetroTextCream, CircleShape)
+                    .semantics { contentDescription = "Original color" }
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            androidx.compose.material3.Text(
+                text = "LIVE COLOR",
+                color = RetroTextMuted,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp
+            )
+            androidx.compose.material3.Text(
+                text = "#${hexColor(color)}",
+                color = RetroGoldCream,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+            androidx.compose.material3.Text(
+                text = "RGB  $red  $green  $blue",
+                color = RetroTextCream,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp
             )
         }
     }
@@ -425,14 +492,6 @@ private fun ColorValueFields(color: Int, onColorChange: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        Box(
-            Modifier
-                .size(width = 42.dp, height = 38.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
-                .background(Color(color))
-                .border(1.5.dp, RetroGoldCream, androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
-                .testTag("ink_color_preview")
-        )
         ColorInput("HEX", hexColor(color), Modifier.weight(1.15f), KeyboardType.Ascii) { text ->
             text.take(6).toLongOrNull(16)?.takeIf { text.length == 6 }?.toInt()?.let {
                 onColorChange(0xFF000000.toInt() or it)
@@ -490,7 +549,6 @@ private fun ColorInput(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bringFocusedFieldIntoView()
                     .testTag("ink_color_input_${label.lowercase()}"),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),

@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Path
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -86,7 +87,7 @@ import kotlin.math.roundToInt
 private class ColorSamplingView(
     context: Context,
     private val source: Bitmap,
-    initialColor: Int,
+    private val initialColor: Int,
     private val callbacks: ScreenColorSamplingCallbacks
 ) : View(context) {
     private val density = resources.displayMetrics.density
@@ -107,6 +108,22 @@ private class ColorSamplingView(
     private val panelBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF0C878.toInt()
         style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+    }
+    private val lensBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF120C05.toInt() }
+    private val lensBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFD477.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * density
+    }
+    private val lensImagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val lensGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x55000000
+        strokeWidth = 1f * density
+    }
+    private val lensCenterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
         strokeWidth = 2f * density
     }
     private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -117,6 +134,7 @@ private class ColorSamplingView(
     }
     private var sampleX = 0f
     private var sampleY = 0f
+    private var hasSamplePosition = false
     private var currentColor = initialColor or (0xFF shl 24)
     private var colorButtonBoundsOnScreen: RectF? = null
     private var panelBounds = RectF()
@@ -146,18 +164,19 @@ private class ColorSamplingView(
         super.onDraw(canvas)
         canvas.drawColor(overlayPaint.color)
         if (width <= 0 || height <= 0) return
-        if (sampleX == 0f && sampleY == 0f) {
+        if (!hasSamplePosition) {
             sampleX = width / 2f
             sampleY = height / 2f
         }
+        drawMagnifier(canvas)
         fillPaint.color = currentColor
-        canvas.drawCircle(sampleX, sampleY, 20f * density, fillPaint)
-        canvas.drawCircle(sampleX, sampleY, 23f * density, markerPaint)
-        canvas.drawLine(sampleX - 34f * density, sampleY, sampleX - 12f * density, sampleY, markerPaint)
-        canvas.drawLine(sampleX + 12f * density, sampleY, sampleX + 34f * density, sampleY, markerPaint)
-        canvas.drawLine(sampleX, sampleY - 34f * density, sampleX, sampleY - 12f * density, markerPaint)
-        canvas.drawLine(sampleX, sampleY + 12f * density, sampleX, sampleY + 34f * density, markerPaint)
-        canvas.drawText("Move or tap to preview · Set to apply", 12f * density, 26f * density, textPaint)
+        canvas.drawCircle(sampleX, sampleY, 12f * density, fillPaint)
+        canvas.drawCircle(sampleX, sampleY, 15f * density, markerPaint)
+        canvas.drawLine(sampleX - 24f * density, sampleY, sampleX - 17f * density, sampleY, markerPaint)
+        canvas.drawLine(sampleX + 17f * density, sampleY, sampleX + 24f * density, sampleY, markerPaint)
+        canvas.drawLine(sampleX, sampleY - 24f * density, sampleX, sampleY - 17f * density, markerPaint)
+        canvas.drawLine(sampleX, sampleY + 17f * density, sampleX, sampleY + 24f * density, markerPaint)
+        canvas.drawText("Move stylus to preview  ·  Set to apply", 12f * density, 26f * density, textPaint)
         drawPreviewPanel(canvas)
     }
 
@@ -192,8 +211,12 @@ private class ColorSamplingView(
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
-            previewAt(event.x, event.y)
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER ||
+            event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
+        ) {
+            if (panelActionAt(event.x, event.y) == PanelAction.NONE) {
+                previewAt(event.x, event.y)
+            }
         }
         return true
     }
@@ -209,15 +232,16 @@ private class ColorSamplingView(
     private fun previewAt(x: Float, y: Float) {
         sampleX = x.coerceIn(0f, width.toFloat())
         sampleY = y.coerceIn(0f, height.toFloat())
+        hasSamplePosition = true
         currentColor = sampleAt(sampleX, sampleY)
         callbacks.onPreview(currentColor)
         invalidate()
     }
 
     private fun drawPreviewPanel(canvas: Canvas) {
-        val panelWidth = 190f * density
-        val panelHeight = 66f * density
-        val gap = 7f * density
+        val panelWidth = 252f * density
+        val panelHeight = 112f * density
+        val gap = 10f * density
         val anchor = colorButtonBoundsOnScreen ?: RectF(12f * density, 48f * density, 58f * density, 94f * density)
         val left = if (anchor.right + panelWidth + gap <= width) {
             anchor.right + gap
@@ -228,44 +252,65 @@ private class ColorSamplingView(
             .coerceIn(4f * density, (height - panelHeight - 4f * density).coerceAtLeast(4f * density))
         panelBounds.set(left, top, left + panelWidth, top + panelHeight)
         setBounds.set(
-            left + 47f * density,
-            top + 34f * density,
-            left + 112f * density,
-            top + 60f * density
+            left + 82f * density,
+            top + 80f * density,
+            left + 156f * density,
+            top + 104f * density
         )
         cancelBounds.set(
-            left + 119f * density,
-            top + 34f * density,
-            left + 184f * density,
-            top + 60f * density
+            left + 164f * density,
+            top + 80f * density,
+            left + 240f * density,
+            top + 104f * density
         )
 
         panelPaint.color = 0xF51B1309.toInt()
-        canvas.drawRect(panelBounds, panelPaint)
-        canvas.drawRect(panelBounds, panelBorderPaint)
+        canvas.drawRoundRect(panelBounds, 10f * density, 10f * density, panelPaint)
+        canvas.drawRoundRect(panelBounds, 10f * density, 10f * density, panelBorderPaint)
         fillPaint.color = currentColor
-        canvas.drawRect(
-            left + 9f * density,
-            top + 15f * density,
-            left + 36f * density,
-            top + 42f * density,
+        val swatch = RectF(
+            left + 12f * density,
+            top + 12f * density,
+            left + 68f * density,
+            top + 68f * density
+        )
+        canvas.drawRoundRect(swatch, 7f * density, 7f * density, fillPaint)
+        canvas.drawRoundRect(swatch, 7f * density, 7f * density, panelBorderPaint)
+        fillPaint.color = initialColor or (0xFF shl 24)
+        canvas.drawCircle(
+            left + 62f * density,
+            top + 66f * density,
+            9f * density,
             fillPaint
         )
+        canvas.drawCircle(left + 62f * density, top + 66f * density, 9f * density, panelBorderPaint)
+        textPaint.textSize = 9f * density
+        textPaint.typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+        canvas.drawText("LIVE PREVIEW", left + 82f * density, top + 20f * density, textPaint)
+        textPaint.textSize = 18f * density
         canvas.drawText(
             "#%06X".format(currentColor and 0x00FFFFFF),
-            left + 46f * density,
-            top + 24f * density,
-            buttonTextPaint
+            left + 82f * density,
+            top + 45f * density,
+            textPaint
         )
+        textPaint.textSize = 10f * density
+        textPaint.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        val red = android.graphics.Color.red(currentColor)
+        val green = android.graphics.Color.green(currentColor)
+        val blue = android.graphics.Color.blue(currentColor)
+        canvas.drawText("R $red   G $green   B $blue", left + 82f * density, top + 63f * density, textPaint)
         drawPanelButton(canvas, setBounds, "SET")
         drawPanelButton(canvas, cancelBounds, "CANCEL")
     }
 
     private fun drawPanelButton(canvas: Canvas, bounds: RectF, label: String) {
-        panelPaint.color = if (label == "SET") 0xFF8A5E16.toInt() else 0xFF382817.toInt()
-        canvas.drawRect(bounds, panelPaint)
-        canvas.drawRect(bounds, panelBorderPaint)
+        panelPaint.color = if (label == "SET") 0xFFE0A633.toInt() else 0xFF382817.toInt()
+        canvas.drawRoundRect(bounds, 5f * density, 5f * density, panelPaint)
+        canvas.drawRoundRect(bounds, 5f * density, 5f * density, panelBorderPaint)
+        buttonTextPaint.color = if (label == "SET") 0xFF211505.toInt() else android.graphics.Color.WHITE
         canvas.drawText(label, bounds.centerX(), bounds.centerY() + 4f * density, buttonTextPaint)
+        buttonTextPaint.color = android.graphics.Color.WHITE
     }
 
     private fun panelActionAt(x: Float, y: Float): PanelAction = when {
@@ -281,6 +326,47 @@ private class ColorSamplingView(
         val px = (x / width * source.width).toInt().coerceIn(0, source.width - 1)
         val py = (y / height * source.height).toInt().coerceIn(0, source.height - 1)
         return source.getPixel(px, py) or (0xFF shl 24)
+    }
+
+    private fun drawMagnifier(canvas: Canvas) {
+        if (source.width <= 0 || source.height <= 0 || width <= 0 || height <= 0) return
+        val diameter = 126f * density
+        val radius = diameter / 2f
+        val gap = 20f * density
+        val centerX = (sampleX + radius + gap).let {
+            if (it + radius > width - 8f * density) sampleX - radius - gap else it
+        }.coerceIn(radius + 8f * density, (width - radius - 8f * density).coerceAtLeast(radius + 8f * density))
+        val centerY = if (sampleY - radius - gap >= 8f * density) {
+            sampleY - radius - gap
+        } else {
+            sampleY + radius + gap
+        }.coerceIn(radius + 8f * density, (height - radius - 8f * density).coerceAtLeast(radius + 8f * density))
+        val bounds = RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
+        val zoom = 4f
+        val imageLeft = centerX - sampleX * zoom
+        val imageTop = centerY - sampleY * zoom
+        val imageBounds = RectF(
+            imageLeft,
+            imageTop,
+            imageLeft + width * zoom,
+            imageTop + height * zoom
+        )
+        val clip = Path().apply { addCircle(centerX, centerY, radius - 3f * density, Path.Direction.CW) }
+        canvas.drawCircle(centerX, centerY, radius, lensBackgroundPaint)
+        val save = canvas.save()
+        canvas.clipPath(clip)
+        canvas.drawBitmap(source, null, imageBounds, lensImagePaint)
+        val gridSize = diameter / 8f
+        for (index in -3..3) {
+            val offset = index * gridSize
+            canvas.drawLine(centerX + offset, bounds.top, centerX + offset, bounds.bottom, lensGridPaint)
+            canvas.drawLine(bounds.left, centerY + offset, bounds.right, centerY + offset, lensGridPaint)
+        }
+        canvas.restoreToCount(save)
+        canvas.drawCircle(centerX, centerY, radius - 1.5f * density, lensBorderPaint)
+        canvas.drawCircle(centerX, centerY, 5f * density, lensCenterPaint)
+        canvas.drawLine(centerX - 10f * density, centerY, centerX + 10f * density, centerY, lensCenterPaint)
+        canvas.drawLine(centerX, centerY - 10f * density, centerX, centerY + 10f * density, lensCenterPaint)
     }
 }
 
@@ -1658,8 +1744,7 @@ class AnnotationOverlayPresenter(
         return if (focusable) {
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         } else {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
@@ -1701,7 +1786,11 @@ class AnnotationOverlayPresenter(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             @Suppress("DEPRECATION")
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            softInputMode = if (needsKeyboard) {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            } else {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -1797,6 +1886,14 @@ class AnnotationOverlayPresenter(
         val nextFlags = buildToolDialogFlags(focusable)
         if (params.flags != nextFlags) {
             params.flags = nextFlags
+            @Suppress("DEPRECATION")
+            run {
+                params.softInputMode = if (focusable) {
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                } else {
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                }
+            }
             runCatching {
                 windowManager.updateViewLayout(view, params)
                 if (focusable) {
@@ -1829,8 +1926,8 @@ class AnnotationOverlayPresenter(
         val bounds = resolveScreenBounds()
         val safeBottomInset = maxOf(bounds.bottomInset, nextImeBottom)
         val availableHeightDp = (
-            (bounds.height - safeBottomInset - 2f * edgePadPx() - toolbarMinYPx()) / density
-            ).coerceAtLeast(160f)
+            (bounds.height - safeBottomInset - bounds.topInset - 2f * edgePadPx()) / density
+            ).coerceAtLeast(1f)
         toolDialogMaxHeightDpFlow.value = if (nextImeBottom > 0) {
             minOf(toolDialogBaseMaxHeightDp, availableHeightDp)
         } else {
@@ -1843,10 +1940,16 @@ class AnnotationOverlayPresenter(
         val bounds = resolveScreenBounds()
         val pad = edgePadPx()
         val gapPx = 8f * density
-        val minY = toolbarMinYPx()
+        val minY = maxOf(bounds.topInset.toFloat(), toolbarMinYPx())
         val maxBottomY = (
             bounds.height - maxOf(bounds.bottomInset, toolDialogImeBottomPx) - 4f * density
-            ).coerceAtLeast(minY + 60f * density)
+            ).coerceAtLeast(if (toolDialogImeBottomPx > 0) minY else minY + 60f * density)
+        if (toolDialogImeBottomPx > 0) {
+            val maxDialogX = (bounds.width - dialogW - pad).coerceAtLeast(pad)
+            val centeredX = ((bounds.width - dialogW) / 2f).coerceIn(pad, maxDialogX)
+            val targetY = (maxBottomY - dialogH).coerceAtLeast(minY)
+            return Offset(centeredX, targetY)
+        }
         val tParams = toolbarParams
         val barX = tParams?.x?.toFloat() ?: pad
         val barY = tParams?.y?.toFloat() ?: minY
