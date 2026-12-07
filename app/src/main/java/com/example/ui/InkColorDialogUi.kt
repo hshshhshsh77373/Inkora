@@ -68,7 +68,7 @@ fun InkColorDialogCard(
     recentColors: List<Int>,
     onApply: (Int) -> Unit,
     onDismiss: () -> Unit,
-    onPickScreenColor: () -> Unit,
+    onPickScreenColor: (Int) -> Unit,
     maxWidth: androidx.compose.ui.unit.Dp,
     maxHeight: androidx.compose.ui.unit.Dp
 ) {
@@ -129,7 +129,7 @@ fun InkColorDialogCard(
                     .size(width = 38.dp, height = 36.dp)
                     .clickable(role = Role.Button) {
                         focusManager.clearFocus()
-                        onPickScreenColor()
+                        onPickScreenColor(draftColor)
                     }
                     .testTag("ink_color_eyedropper")
                     .semantics { contentDescription = "Pick a color from the screen" },
@@ -490,6 +490,7 @@ private fun ColorInput(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bringFocusedFieldIntoView()
                     .testTag("ink_color_input_${label.lowercase()}"),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),

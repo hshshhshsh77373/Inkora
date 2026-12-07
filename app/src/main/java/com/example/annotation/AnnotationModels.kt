@@ -145,6 +145,13 @@ data class AnnotationSnapshot(
     val blocks: List<InkBlock> = emptyList()
 )
 
+data class ScreenColorSamplingCallbacks(
+    val onPreview: (Int) -> Unit,
+    val onSet: () -> Unit,
+    val onCancel: () -> Unit,
+    val onError: () -> Unit
+)
+
 data class BrushStyle(
     val name: String,
     val width: Float,

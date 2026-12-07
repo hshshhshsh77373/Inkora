@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,6 +70,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -92,6 +95,7 @@ import com.example.annotation.AnnotationTool
 import com.example.annotation.AnnotationToolDialogType
 import com.example.annotation.AnnotationUiState
 import com.example.annotation.LaserMode
+import com.example.annotation.ScreenColorSamplingCallbacks
 import com.example.stylus.ActiveStylusState
 import com.example.stylus.StylusPhase
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -275,7 +279,8 @@ fun FloatingAnnotationToolbarWindowContent(
     onGripDragEnd: () -> Unit,
     onFrameDragStart: () -> Unit,
     onFrameDragEnd: () -> Unit,
-    onSizeChanged: (IntSize) -> Unit
+    onSizeChanged: (IntSize) -> Unit,
+    onColorButtonPositioned: (Rect) -> Unit = {}
 ) {
     val openScale = remember { Animatable(0.88f) }
     val openAlpha = remember { Animatable(0f) }
@@ -350,6 +355,7 @@ fun FloatingAnnotationToolbarWindowContent(
         onGripDragEnd = onGripDragEnd,
         onFrameDragStart = onFrameDragStart,
         onFrameDragEnd = onFrameDragEnd,
+        onColorButtonPositioned = onColorButtonPositioned,
         modifier = Modifier
             .graphicsLayer {
                 val combinedScale = openScale.value * flipScale.value
@@ -372,7 +378,7 @@ fun AnnotationToolDialogWindowContent(
     maxWidth: Dp,
     maxHeight: Dp,
     onPickImageRequested: () -> Unit,
-    onPickScreenColorRequested: ((Int) -> Unit) -> Boolean,
+    onPickScreenColorRequested: (Int, ScreenColorSamplingCallbacks) -> Boolean,
     onDismiss: () -> Unit,
     onSizeChanged: (IntSize) -> Unit
 ) {
@@ -395,8 +401,23 @@ fun AnnotationToolDialogWindowContent(
                 recentColors = uiState.recentInkColors,
                 onApply = { controller.setInkColor(it) },
                 onDismiss = onDismiss,
-                onPickScreenColor = {
-                    onPickScreenColorRequested { controller.setInkColor(it) }
+                onPickScreenColor = { initialColor ->
+                    controller.beginScreenColorPicking(initialColor)
+                    val callbacks = ScreenColorSamplingCallbacks(
+                        onPreview = controller::previewScreenColor,
+                        onSet = {
+                            controller.setInkColor(
+                                controller.state.value.screenColorPreview ?: initialColor
+                            )
+                        },
+                        onCancel = { controller.cancelScreenColorPicking(reopenPicker = true) },
+                        onError = {
+                            controller.cancelScreenColorPicking(reopenPicker = true)
+                        }
+                    )
+                    if (!onPickScreenColorRequested(initialColor, callbacks)) {
+                        controller.cancelScreenColorPicking(reopenPicker = true)
+                    }
                 },
                 maxWidth = maxWidth,
                 maxHeight = maxHeight
@@ -614,6 +635,7 @@ private fun FloatingAnnotationToolbar(
     onGripDragEnd: () -> Unit,
     onFrameDragStart: () -> Unit,
     onFrameDragEnd: () -> Unit,
+    onColorButtonPositioned: (Rect) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dragHandleCd = stringResource(R.string.cd_toolbar_drag_handle)
@@ -782,7 +804,8 @@ private fun FloatingAnnotationToolbar(
                         onUndo = onUndo,
                         onRedo = onRedo,
                         onEyeHideAnnotations = onEyeHideAnnotations,
-                        onToggleStylusPointerOverlay = onToggleStylusPointerOverlay
+                        onToggleStylusPointerOverlay = onToggleStylusPointerOverlay,
+                        onColorButtonPositioned = onColorButtonPositioned
                     )
                 }
 
@@ -849,7 +872,8 @@ private fun FloatingAnnotationToolbar(
                         onUndo = onUndo,
                         onRedo = onRedo,
                         onEyeHideAnnotations = onEyeHideAnnotations,
-                        onToggleStylusPointerOverlay = onToggleStylusPointerOverlay
+                        onToggleStylusPointerOverlay = onToggleStylusPointerOverlay,
+                        onColorButtonPositioned = onColorButtonPositioned
                     )
                 }
 
@@ -878,7 +902,8 @@ private fun ToolbarToolsItems(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onEyeHideAnnotations: () -> Unit,
-    onToggleStylusPointerOverlay: () -> Unit
+    onToggleStylusPointerOverlay: () -> Unit,
+    onColorButtonPositioned: (Rect) -> Unit
 ) {
     // 1..5: Primary drawing tools with REAL active-tool indication + dropdown dialog when tapped again
     ToolbarSelectableToolTile(
@@ -938,6 +963,9 @@ private fun ToolbarToolsItems(
         testTag = "toolbar_btn_color",
         isHighlighted = uiState.openDialog == AnnotationToolDialogType.COLOR_PICKER,
         onClick = { onToolTap(uiState.activeTool, AnnotationToolDialogType.COLOR_PICKER) },
+        modifier = Modifier.onGloballyPositioned {
+            onColorButtonPositioned(it.boundsInRoot())
+        },
         icon = {
             Box(contentAlignment = Alignment.BottomEnd) {
                 PixelColorIcon(modifier = Modifier.size(21.dp))
@@ -1297,6 +1325,7 @@ private fun ToolbarStandardTile(
     isHighlighted: Boolean = false,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     icon: @Composable () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1357,6 +1386,7 @@ private fun ToolbarStandardTile(
     PixelSurfaceBox(
         modifier = Modifier
             .size(width = 45.dp, height = 46.dp)
+            .then(modifier)
             .graphicsLayer {
                 val s = holdScale * tapBounce.value
                 scaleX = s

@@ -749,7 +749,9 @@ fun ClearAllDialogCard(
 @Composable
 fun SelectionActionPillBar(
     canEdit: Boolean,
+    canColor: Boolean,
     onEdit: () -> Unit,
+    onColor: () -> Unit,
     onCopy: () -> Unit,
     onDuplicate: () -> Unit,
     onFlipH: () -> Unit,
@@ -784,6 +786,9 @@ fun SelectionActionPillBar(
             }
             SelectionPillButton("Copy", onCopy, testTag = "sel_copy")
             SelectionPillButton("Dup", onDuplicate, testTag = "sel_dup")
+            if (canColor) {
+                SelectionPillButton("Color", onColor, highlight = true, testTag = "sel_color")
+            }
             SelectionPillButton("⇄", onFlipH, testTag = "sel_fliph")
             SelectionPillButton("⇅", onFlipV, testTag = "sel_flipv")
             SelectionPillButton("↻15°", onRotate, testTag = "sel_rot")

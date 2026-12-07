@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.util.DisplayMetrics
@@ -47,6 +48,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.annotation.AnnotationEngineController
 import com.example.annotation.AnnotationInkCanvasView
 import com.example.annotation.AnnotationToolDialogType
+import com.example.annotation.ScreenColorSamplingCallbacks
 import com.example.data.EdgeSide
 import com.example.stylus.ActiveStylusController
 import com.example.ui.AnnotationCanvasLayer
@@ -84,8 +86,8 @@ import kotlin.math.roundToInt
 private class ColorSamplingView(
     context: Context,
     private val source: Bitmap,
-    private val onPicked: (Int) -> Unit,
-    private val onCancelled: () -> Unit
+    initialColor: Int,
+    private val callbacks: ScreenColorSamplingCallbacks
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30000000 }
@@ -98,16 +100,46 @@ private class ColorSamplingView(
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
         textSize = 14f * density
-        textAlign = Paint.Align.CENTER
+        textAlign = Paint.Align.LEFT
         setShadowLayer(3f * density, 0f, 1f * density, android.graphics.Color.BLACK)
+    }
+    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val panelBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF0C878.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 12f * density
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
     }
     private var sampleX = 0f
     private var sampleY = 0f
+    private var currentColor = initialColor or (0xFF shl 24)
+    private var colorButtonBoundsOnScreen: RectF? = null
+    private var panelBounds = RectF()
+    private var setBounds = RectF()
+    private var cancelBounds = RectF()
+    private var pressedPanelAction = PanelAction.NONE
+
+    private enum class PanelAction { NONE, SET, CANCEL }
 
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         requestFocus()
+    }
+
+    fun setColorButtonBounds(bounds: RectF?) {
+        colorButtonBoundsOnScreen = bounds
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) previewAt(w / 2f, h / 2f)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -118,44 +150,128 @@ private class ColorSamplingView(
             sampleX = width / 2f
             sampleY = height / 2f
         }
-        fillPaint.color = sampleAt(sampleX, sampleY)
+        fillPaint.color = currentColor
         canvas.drawCircle(sampleX, sampleY, 20f * density, fillPaint)
         canvas.drawCircle(sampleX, sampleY, 23f * density, markerPaint)
         canvas.drawLine(sampleX - 34f * density, sampleY, sampleX - 12f * density, sampleY, markerPaint)
         canvas.drawLine(sampleX + 12f * density, sampleY, sampleX + 34f * density, sampleY, markerPaint)
         canvas.drawLine(sampleX, sampleY - 34f * density, sampleX, sampleY - 12f * density, markerPaint)
         canvas.drawLine(sampleX, sampleY + 12f * density, sampleX, sampleY + 34f * density, markerPaint)
-        canvas.drawText("Tap to sample color · Back to cancel", width / 2f, 42f * density, textPaint)
+        canvas.drawText("Move or tap to preview · Set to apply", 12f * density, 26f * density, textPaint)
+        drawPreviewPanel(canvas)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                sampleX = event.x.coerceIn(0f, width.toFloat())
-                sampleY = event.y.coerceIn(0f, height.toFloat())
-                invalidate()
+            MotionEvent.ACTION_DOWN -> {
+                pressedPanelAction = panelActionAt(event.x, event.y)
+                if (pressedPanelAction == PanelAction.NONE) previewAt(event.x, event.y)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pressedPanelAction == PanelAction.NONE) previewAt(event.x, event.y)
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                sampleX = event.x.coerceIn(0f, width.toFloat())
-                sampleY = event.y.coerceIn(0f, height.toFloat())
-                onPicked(sampleAt(sampleX, sampleY))
+                val releasedAction = panelActionAt(event.x, event.y)
+                if (pressedPanelAction != PanelAction.NONE && releasedAction == pressedPanelAction) {
+                    when (releasedAction) {
+                        PanelAction.SET -> callbacks.onSet()
+                        PanelAction.CANCEL -> callbacks.onCancel()
+                        PanelAction.NONE -> Unit
+                    }
+                } else if (pressedPanelAction == PanelAction.NONE) {
+                    previewAt(event.x, event.y)
+                }
+                pressedPanelAction = PanelAction.NONE
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> {
-                onCancelled()
-                return true
-            }
+            MotionEvent.ACTION_CANCEL -> pressedPanelAction = PanelAction.NONE
+        }
+        return true
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
+            previewAt(event.x, event.y)
         }
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            onCancelled()
+            callbacks.onCancel()
             return true
         }
         return super.onKeyUp(keyCode, event)
+    }
+
+    private fun previewAt(x: Float, y: Float) {
+        sampleX = x.coerceIn(0f, width.toFloat())
+        sampleY = y.coerceIn(0f, height.toFloat())
+        currentColor = sampleAt(sampleX, sampleY)
+        callbacks.onPreview(currentColor)
+        invalidate()
+    }
+
+    private fun drawPreviewPanel(canvas: Canvas) {
+        val panelWidth = 190f * density
+        val panelHeight = 66f * density
+        val gap = 7f * density
+        val anchor = colorButtonBoundsOnScreen ?: RectF(12f * density, 48f * density, 58f * density, 94f * density)
+        val left = if (anchor.right + panelWidth + gap <= width) {
+            anchor.right + gap
+        } else {
+            anchor.left - panelWidth - gap
+        }.coerceIn(4f * density, (width - panelWidth - 4f * density).coerceAtLeast(4f * density))
+        val top = (anchor.centerY() - panelHeight / 2f)
+            .coerceIn(4f * density, (height - panelHeight - 4f * density).coerceAtLeast(4f * density))
+        panelBounds.set(left, top, left + panelWidth, top + panelHeight)
+        setBounds.set(
+            left + 47f * density,
+            top + 34f * density,
+            left + 112f * density,
+            top + 60f * density
+        )
+        cancelBounds.set(
+            left + 119f * density,
+            top + 34f * density,
+            left + 184f * density,
+            top + 60f * density
+        )
+
+        panelPaint.color = 0xF51B1309.toInt()
+        canvas.drawRect(panelBounds, panelPaint)
+        canvas.drawRect(panelBounds, panelBorderPaint)
+        fillPaint.color = currentColor
+        canvas.drawRect(
+            left + 9f * density,
+            top + 15f * density,
+            left + 36f * density,
+            top + 42f * density,
+            fillPaint
+        )
+        canvas.drawText(
+            "#%06X".format(currentColor and 0x00FFFFFF),
+            left + 46f * density,
+            top + 24f * density,
+            buttonTextPaint
+        )
+        drawPanelButton(canvas, setBounds, "SET")
+        drawPanelButton(canvas, cancelBounds, "CANCEL")
+    }
+
+    private fun drawPanelButton(canvas: Canvas, bounds: RectF, label: String) {
+        panelPaint.color = if (label == "SET") 0xFF8A5E16.toInt() else 0xFF382817.toInt()
+        canvas.drawRect(bounds, panelPaint)
+        canvas.drawRect(bounds, panelBorderPaint)
+        canvas.drawText(label, bounds.centerX(), bounds.centerY() + 4f * density, buttonTextPaint)
+    }
+
+    private fun panelActionAt(x: Float, y: Float): PanelAction = when {
+        setBounds.contains(x, y) -> PanelAction.SET
+        cancelBounds.contains(x, y) -> PanelAction.CANCEL
+        else -> PanelAction.NONE
     }
 
     private fun sampleAt(x: Float, y: Float): Int {
@@ -300,7 +416,7 @@ class AnnotationOverlayPresenter(
     private val onStylusInterceptionRequested: (Boolean) -> Unit = {},
     private val onSaveCaptureRequested: () -> Unit = {},
     private val onPickImageRequested: () -> Unit = {},
-    private val onPickScreenColorRequested: ((Int) -> Unit) -> Boolean = { false }
+    private val onPickScreenColorRequested: (Int, ScreenColorSamplingCallbacks) -> Boolean = { _, _ -> false }
 ) {
     private enum class StylusTarget { NONE, CANVAS, TOOLBAR, TOOL_DIALOG, AUX_BAR, MAIN_ORB }
 
@@ -334,6 +450,7 @@ class AnnotationOverlayPresenter(
 
     // Window 2: Floating draggable retro toolbar (explicit full width so Android never contracts it)
     private var toolbarContainer: ToolbarWindowContainer? = null
+    private var toolbarComposeView: ComposeView? = null
     private var toolbarParams: WindowManager.LayoutParams? = null
     private var toolbarOwner: OverlayLifecycleOwner? = null
 
@@ -347,7 +464,7 @@ class AnnotationOverlayPresenter(
     private val toolDialogMaxHeightDpFlow = MutableStateFlow(580f)
     private var colorSamplingView: ColorSamplingView? = null
     private var colorSamplingBitmap: Bitmap? = null
-    private var colorSamplingResult: ((Int) -> Unit)? = null
+    private var colorButtonBoundsOnScreen: RectF? = null
 
     // Window 4: Draggable edge-snapping Eye-hidden floating icon
     private var eyeBubbleView: ComposeView? = null
@@ -465,18 +582,46 @@ class AnnotationOverlayPresenter(
         }
     }
 
-    fun beginScreenColorSampling(bitmap: Bitmap, onColorPicked: (Int) -> Unit) {
+    private fun requestScreenColorSampling(
+        initialColor: Int,
+        callbacks: ScreenColorSamplingCallbacks
+    ): Boolean {
+        setStylusTemporarilyPaused(true)
+        val managedCallbacks = callbacks.copy(
+            onSet = {
+                removeColorSamplingWindow()
+                callbacks.onSet()
+            },
+            onCancel = {
+                removeColorSamplingWindow()
+                callbacks.onCancel()
+            },
+            onError = {
+                removeColorSamplingWindow()
+                callbacks.onError()
+            }
+        )
+        val started = onPickScreenColorRequested(initialColor, managedCallbacks)
+        if (!started) {
+            removeColorSamplingWindow()
+            callbacks.onError()
+        }
+        return started
+    }
+
+    fun beginScreenColorSampling(
+        bitmap: Bitmap,
+        initialColor: Int,
+        callbacks: ScreenColorSamplingCallbacks
+    ) {
         removeColorSamplingWindow()
+        setStylusTemporarilyPaused(true)
         val view = ColorSamplingView(
             context = context,
             source = bitmap,
-            onPicked = { color ->
-                val result = colorSamplingResult
-                removeColorSamplingWindow()
-                result?.invoke(color)
-            },
-            onCancelled = { removeColorSamplingWindow() }
-        )
+            initialColor = initialColor,
+            callbacks = callbacks
+        ).also { it.setColorButtonBounds(colorButtonBoundsOnScreen) }
         val bounds = resolveScreenBounds()
         val params = WindowManager.LayoutParams(
             bounds.width,
@@ -491,7 +636,6 @@ class AnnotationOverlayPresenter(
             y = 0
         }
         colorSamplingBitmap = bitmap
-        colorSamplingResult = onColorPicked
         colorSamplingView = view
         try {
             windowManager.addView(view, params)
@@ -507,11 +651,11 @@ class AnnotationOverlayPresenter(
             runCatching { windowManager.removeViewImmediate(view) }
         }
         colorSamplingView = null
-        colorSamplingResult = null
         colorSamplingBitmap?.let { bitmap ->
             if (!bitmap.isRecycled) bitmap.recycle()
         }
         colorSamplingBitmap = null
+        setStylusTemporarilyPaused(false)
     }
 
     /**
@@ -649,6 +793,7 @@ class AnnotationOverlayPresenter(
         stylusTemporarilyPaused = false
         isChromeHiddenForCaptureFlow.value = false
         removeColorSamplingWindow()
+        engineController.cancelScreenColorPicking()
         engineController.closeDialog()
         syncStylusInterception()
 
@@ -1059,7 +1204,8 @@ class AnnotationOverlayPresenter(
                         onGripDragEnd = { handleGripDragEnd() },
                         onFrameDragStart = { handleFrameDragStart() },
                         onFrameDragEnd = { handleFrameDragEnd() },
-                        onSizeChanged = { newSize -> handleToolbarSizeChanged(newSize) }
+                        onSizeChanged = { newSize -> handleToolbarSizeChanged(newSize) },
+                        onColorButtonPositioned = ::updateColorButtonBounds
                     )
                 }
             }
@@ -1086,6 +1232,7 @@ class AnnotationOverlayPresenter(
 
         owner.onCreate()
         toolbarOwner = owner
+        toolbarComposeView = composeView
         toolbarParams = params
         toolbarContainer = container
         runCatching { windowManager.addView(container, params) }
@@ -1102,11 +1249,26 @@ class AnnotationOverlayPresenter(
         }
         toolbarOwner?.onDestroy()
         toolbarContainer = null
+        toolbarComposeView = null
         toolbarParams = null
         toolbarOwner = null
         toolbarSize = IntSize.Zero
         isDraggingFromGrip = false
         isDraggingFromFrame = false
+    }
+
+    private fun updateColorButtonBounds(bounds: androidx.compose.ui.geometry.Rect) {
+        val view = toolbarComposeView ?: return
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        val screenBounds = RectF(
+            bounds.left + location[0],
+            bounds.top + location[1],
+            bounds.right + location[0],
+            bounds.bottom + location[1]
+        )
+        colorButtonBoundsOnScreen = screenBounds
+        colorSamplingView?.setColorButtonBounds(screenBounds)
     }
 
     private fun toggleStylusPointerOverlay() {
@@ -1539,7 +1701,7 @@ class AnnotationOverlayPresenter(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             @Suppress("DEPRECATION")
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -1568,7 +1730,9 @@ class AnnotationOverlayPresenter(
                             engineController.closeDialog()
                             onPickImageRequested()
                         },
-                        onPickScreenColorRequested = onPickScreenColorRequested,
+                        onPickScreenColorRequested = { initialColor, callbacks ->
+                            requestScreenColorSampling(initialColor, callbacks)
+                        },
                         onDismiss = { engineController.closeDialog() },
                         onSizeChanged = { measured ->
                             if (measured.width > 0 && measured.height > 0 && measured != toolDialogSize) {
@@ -1978,7 +2142,13 @@ class AnnotationOverlayPresenter(
                     } else if (uiState.hasSelection) {
                         SelectionActionPillBar(
                             canEdit = uiState.selectedBlockId != null || uiState.selectedTextId != null,
+                            canColor = uiState.selectedStrokeIds.isNotEmpty() ||
+                                uiState.selectedTextId != null ||
+                                uiState.selectedBlockId != null,
                             onEdit = { engineController.editSelectedItem() },
+                            onColor = {
+                                engineController.openDialog(AnnotationToolDialogType.COLOR_PICKER)
+                            },
                             onCopy = { engineController.copySelection() },
                             onDuplicate = { engineController.duplicateSelection() },
                             onFlipH = { engineController.transformSelection(flipX = true) },

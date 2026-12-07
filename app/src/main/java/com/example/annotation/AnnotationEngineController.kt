@@ -51,6 +51,7 @@ data class AnnotationUiState(
     val fillOpacity: Float = 0.35f,
     val inkColor: Int = HARDCODED_INK_COLOR,
     val recentInkColors: List<Int> = DEFAULT_INK_COLOR_RECENTS,
+    val screenColorPreview: Int? = null,
     // View & Assist
     val isRulerVisible: Boolean = false,
     val isFocusMode: Boolean = false,
@@ -490,6 +491,36 @@ class AnnotationEngineController(context: Context) {
         val recentColors = (listOf(opaqueColor) + current.recentInkColors)
             .distinct()
             .take(8)
+        val selectedStrokeIds = current.selectedStrokeIds
+        val before = snapshot
+        val recoloredStrokes = snapshot.strokes.map { stroke ->
+            if (stroke.id !in selectedStrokeIds) stroke
+            else stroke.copy(
+                color = (stroke.color and -0x1000000) or (opaqueColor and 0x00FFFFFF),
+                fillColor = stroke.fillColor?.let {
+                    (it and -0x1000000) or (opaqueColor and 0x00FFFFFF)
+                }
+            )
+        }
+        val recoloredTexts = snapshot.texts.map { text ->
+            if (text.id == current.selectedTextId) {
+                text.copy(color = (text.color and -0x1000000) or (opaqueColor and 0x00FFFFFF))
+            } else text
+        }
+        val recoloredBlocks = snapshot.blocks.map { block ->
+            if (block.id == current.selectedBlockId) {
+                block.copy(fill = (block.fill and -0x1000000) or (opaqueColor and 0x00FFFFFF))
+            } else block
+        }
+        val nextSnapshot = snapshot.copy(
+            strokes = recoloredStrokes,
+            texts = recoloredTexts,
+            blocks = recoloredBlocks
+        )
+        if (nextSnapshot != before) {
+            snapshot = nextSnapshot
+            pushHistory(before)
+        }
         prefs.edit()
             .putInt(KEY_INK_COLOR, opaqueColor)
             .putString(KEY_RECENT_INK_COLORS, recentColors.joinToString(","))
@@ -498,10 +529,36 @@ class AnnotationEngineController(context: Context) {
             it.copy(
                 inkColor = opaqueColor,
                 recentInkColors = recentColors,
+                screenColorPreview = null,
                 openDialog = null
             )
         }
         onCanvasInvalidated?.invoke()
+    }
+
+    fun beginScreenColorPicking(initialColor: Int) {
+        _state.update {
+            it.copy(
+                openDialog = null,
+                screenColorPreview = initialColor or (0xFF shl 24)
+            )
+        }
+    }
+
+    fun previewScreenColor(color: Int) {
+        _state.update { current ->
+            if (current.screenColorPreview == null) current
+            else current.copy(screenColorPreview = color or (0xFF shl 24))
+        }
+    }
+
+    fun cancelScreenColorPicking(reopenPicker: Boolean = false) {
+        _state.update {
+            it.copy(
+                screenColorPreview = null,
+                openDialog = if (reopenPicker) AnnotationToolDialogType.COLOR_PICKER else null
+            )
+        }
     }
 
     fun setPressureThreshold(threshold: Float) {

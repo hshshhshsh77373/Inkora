@@ -13,6 +13,8 @@ import com.example.annotation.AnnotationToolDialogType
 import com.example.annotation.AnnotationUiState
 import com.example.annotation.BrushStyle
 import com.example.annotation.EraserMode
+import com.example.annotation.InkPoint
+import com.example.annotation.InkStroke
 import com.example.annotation.Ruler
 import com.example.annotation.ShapeGeometry
 import com.example.annotation.ShapeKind
@@ -125,6 +127,43 @@ class ExampleRobolectricTest {
             inkColor = 0xFF12AB34.toInt()
         )
         assertEquals(0x5512AB34, state.selectedBrush.color)
+    }
+
+    @Test
+    fun `screen color preview can cancel and selection recoloring is undoable`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        val stroke = InkStroke(
+            id = "selected-stroke",
+            brush = "Pen",
+            width = 3f,
+            color = 0xFF112233.toInt(),
+            points = listOf(InkPoint(0.1f, 0.2f)),
+            filled = true,
+            fillColor = 0x66112233
+        )
+        controller.addStroke(stroke)
+        controller.setSelection(strokeIds = setOf(stroke.id))
+
+        controller.beginScreenColorPicking(0xFF445566.toInt())
+        controller.previewScreenColor(0xFF778899.toInt())
+        controller.cancelScreenColorPicking(reopenPicker = true)
+
+        assertEquals(0xFF112233.toInt(), controller.currentSnapshot.strokes.single().color)
+        assertEquals(AnnotationToolDialogType.COLOR_PICKER, controller.state.value.openDialog)
+        assertEquals(null, controller.state.value.screenColorPreview)
+
+        controller.setInkColor(0xFFAABBCC.toInt())
+        assertEquals(0xFFAABBCC.toInt(), controller.currentSnapshot.strokes.single().color)
+        assertEquals(0x66AABBCC, controller.currentSnapshot.strokes.single().fillColor)
+        controller.undo()
+        assertEquals(0xFF112233.toInt(), controller.currentSnapshot.strokes.single().color)
+        assertEquals(0x66112233, controller.currentSnapshot.strokes.single().fillColor)
     }
 
     @Test

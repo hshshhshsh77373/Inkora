@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.annotation.ScreenColorSamplingCallbacks
 import com.example.data.EdgeSide
 import com.example.data.SafStorageHelper
 import com.example.data.ServiceRuntimeState
@@ -130,8 +131,8 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
             onPickImageRequested = {
                 launchAnnotationImagePicker()
             },
-            onPickScreenColorRequested = { onColorPicked ->
-                requestScreenColorSample(onColorPicked)
+            onPickScreenColorRequested = { initialColor, callbacks ->
+                requestScreenColorSample(initialColor, callbacks)
             }
         )
         screenLockObserver = ScreenLockObserver(this) { isLocked ->
@@ -373,7 +374,10 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun requestScreenColorSample(onColorPicked: (Int) -> Unit): Boolean {
+    private fun requestScreenColorSample(
+        initialColor: Int,
+        callbacks: ScreenColorSamplingCallbacks
+    ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Toast.makeText(
                 this,
@@ -419,16 +423,22 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
                                     "Screen color sampling returned an empty image",
                                     Toast.LENGTH_SHORT
                                 ).show()
+                                callbacks.onError()
                                 return
                             }
                             try {
-                                annotationPresenter.beginScreenColorSampling(bitmap, onColorPicked)
+                                annotationPresenter.beginScreenColorSampling(
+                                    bitmap,
+                                    initialColor,
+                                    callbacks
+                                )
                             } catch (error: Exception) {
                                 Toast.makeText(
                                     applicationContext,
                                     "Could not start screen color sampling: ${error.message}",
                                     Toast.LENGTH_LONG
                                 ).show()
+                                callbacks.onError()
                             }
                         }
 
@@ -439,6 +449,7 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
                                 "Screen color sampling failed (code $errorCode)",
                                 Toast.LENGTH_SHORT
                             ).show()
+                            callbacks.onError()
                         }
                     }
                 )
@@ -449,6 +460,7 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
                     "Could not capture screen for color sampling: ${error.message}",
                     Toast.LENGTH_LONG
                 ).show()
+                callbacks.onError()
             }
         }, 150L)
         return true

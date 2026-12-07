@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -35,7 +37,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,11 +67,25 @@ import com.example.ui.theme.RetroTextCream
 import com.example.ui.theme.RetroTextMuted
 import com.example.ui.theme.RetroTextWarm
 import com.example.ui.theme.RetroVoid
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+@Composable
+internal fun Modifier.bringFocusedFieldIntoView(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    var wasFocused by remember { mutableStateOf(false) }
+    return this.bringIntoViewRequester(requester).onFocusChanged { focusState ->
+        if (focusState.isFocused && !wasFocused) {
+            scope.launch { requester.bringIntoView() }
+        }
+        wasFocused = focusState.isFocused
+    }
+}
 
 @Composable
 fun TextToolDialogCard(
@@ -120,6 +138,7 @@ fun TextToolDialogCard(
                     cursorBrush = SolidColor(RetroAmberBright),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringFocusedFieldIntoView()
                         .testTag("text_dialog_input")
                 )
             }
@@ -228,6 +247,7 @@ fun StickyEditDialogCard(
                     cursorBrush = SolidColor(Color(0xFF2E261A)),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringFocusedFieldIntoView()
                         .testTag("sticky_edit_input")
                 )
             }
