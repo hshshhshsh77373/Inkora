@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.verticalScroll
 import com.example.R
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.RetroAmberBright
@@ -73,12 +76,18 @@ fun MoreToolsDialogCard(
     isRulerActive: Boolean = false,
     isZoomModified: Boolean = false,
     isFocusActive: Boolean = false,
+    isSpeedActive: Boolean = false,
+    isTaperActive: Boolean = false,
+    isTapeActive: Boolean = false,
     hasClipboard: Boolean = false,
     onOpenText: () -> Unit = {},
     onOpenInsert: () -> Unit = {},
     onOpenStickers: () -> Unit = {},
     onOpenTimer: () -> Unit = {},
     onOpenCountdown: () -> Unit = {},
+    onOpenSpeed: () -> Unit = {},
+    onOpenTaper: () -> Unit = {},
+    onOpenTape: () -> Unit = {},
     onOpenFill: () -> Unit = {},
     onToggleRuler: () -> Unit = {},
     onOpenZoom: () -> Unit = {},
@@ -88,6 +97,7 @@ fun MoreToolsDialogCard(
     onPaste: () -> Unit = {},
     onOpenClearAll: () -> Unit = {},
     maxWidth: androidx.compose.ui.unit.Dp = 356.dp,
+    maxHeight: androidx.compose.ui.unit.Dp = 580.dp,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -116,6 +126,8 @@ fun MoreToolsDialogCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = maxHeight - 38.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(start = 13.dp, end = 13.dp, top = 26.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -181,6 +193,41 @@ fun MoreToolsDialogCard(
                             onClick = onOpenCountdown,
                             modifier = Modifier.weight(1f),
                             icon = { PixelMtCountdownIcon(modifier = Modifier.size(23.dp)) }
+                        )
+                    }
+                }
+
+                MoreToolsSectionBox(
+                    title = "Ink Tools",
+                    headerIcon = { PixelInkToolsSectionIcon(modifier = Modifier.size(15.dp)) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MoreToolTile(
+                            label = "Speed",
+                            testTag = "more_tool_speed",
+                            isActive = isSpeedActive,
+                            onClick = onOpenSpeed,
+                            modifier = Modifier.weight(1f),
+                            icon = { PixelMtSpeedIcon(modifier = Modifier.size(23.dp)) }
+                        )
+                        MoreToolTile(
+                            label = "Taper",
+                            testTag = "more_tool_taper",
+                            isActive = isTaperActive,
+                            onClick = onOpenTaper,
+                            modifier = Modifier.weight(1f),
+                            icon = { PixelMtTaperIcon(modifier = Modifier.size(23.dp)) }
+                        )
+                        MoreToolTile(
+                            label = "Tape",
+                            testTag = "more_tool_tape",
+                            isActive = isTapeActive,
+                            onClick = onOpenTape,
+                            modifier = Modifier.weight(1f),
+                            icon = { PixelMtTapeIcon(modifier = Modifier.size(23.dp)) }
                         )
                     }
                 }

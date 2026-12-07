@@ -27,6 +27,8 @@ val defaultBrushes = listOf(
  * Preset alpha is retained while the active toolbar ink color supplies the rendered RGB.
  */
 object BrushCatalog {
+    const val DEFAULT_SPEED_STRENGTH = 0.8f
+
     val brushTypeOrder: List<String> = listOf(
         "Pen", "Pencil", "Marker", "Fountain pen", "Brush pen", "Fineliner",
         "Highlighter", "Gel pen", "Calligraphy", "Spray", "Chalk", "Paint brush"
@@ -139,7 +141,26 @@ class BrushPresetStore(private val prefs: SharedPreferences) {
                     variant = item.optString("variant", base.variant),
                     neon = item.optBoolean("neon", base.neon),
                     neonStrength = item.optDouble("neonStrength", base.neonStrength.toDouble()).toFloat().coerceIn(0f, 1f),
-                    scale = item.optBoolean("scale", base.scale)
+                    scale = item.optBoolean("scale", base.scale),
+                    speedStrength = item.optDouble("speedStrength", base.speedStrength.toDouble()).toFloat().coerceIn(0f, 0.92f),
+                    speedConfigured = item.optBoolean(
+                        "speedConfigured",
+                        item.optDouble("speedStrength", 0.0) > 0.0
+                    ),
+                    speedSmoothing = item.optDouble("speedSmoothing", base.speedSmoothing.toDouble()).toFloat().coerceIn(0f, 100f),
+                    speedTop = item.optDouble("speedTop", base.speedTop.toDouble()).toFloat().coerceIn(0.2f, 1.8f),
+                    speedPressureEnabled = item.optBoolean("speedPressureEnabled", base.speedPressureEnabled),
+                    speedPressureMinFactor = item.optDouble(
+                        "speedPressureMinFactor",
+                        base.speedPressureMinFactor.toDouble()
+                    ).toFloat().coerceIn(0.1f, 1f),
+                    taperPressureEnabled = item.optBoolean("taperPressureEnabled", base.taperPressureEnabled),
+                    taperPressureMinFactor = item.optDouble(
+                        "taperPressureMinFactor",
+                        base.taperPressureMinFactor.toDouble()
+                    ).toFloat().coerceIn(0.1f, 1f),
+                    taperEnabled = item.optBoolean("taperEnabled", base.taperEnabled),
+                    taperMinFactor = item.optDouble("taperMinFactor", base.taperMinFactor.toDouble()).toFloat().coerceIn(0f, 1f)
                 )
             }.distinctBy { it.presetId }
             parsed.ifEmpty { defaults }
@@ -163,6 +184,16 @@ class BrushPresetStore(private val prefs: SharedPreferences) {
                 put("neon", brush.neon)
                 put("neonStrength", brush.neonStrength.coerceIn(0f, 1f))
                 put("scale", brush.scale)
+                put("speedStrength", brush.speedStrength.coerceIn(0f, 0.92f))
+                put("speedConfigured", brush.speedConfigured)
+                put("speedSmoothing", brush.speedSmoothing.coerceIn(0f, 100f))
+                put("speedTop", brush.speedTop.coerceIn(0.2f, 1.8f))
+                put("speedPressureEnabled", brush.speedPressureEnabled)
+                put("speedPressureMinFactor", brush.speedPressureMinFactor.coerceIn(0.1f, 1f))
+                put("taperPressureEnabled", brush.taperPressureEnabled)
+                put("taperPressureMinFactor", brush.taperPressureMinFactor.coerceIn(0.1f, 1f))
+                put("taperEnabled", brush.taperEnabled)
+                put("taperMinFactor", brush.taperMinFactor.coerceIn(0f, 1f))
             })
         }
         prefs.edit().putString("inkora-brush-presets-v1", arr.toString()).apply()

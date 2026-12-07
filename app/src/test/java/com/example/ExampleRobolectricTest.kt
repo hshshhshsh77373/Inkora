@@ -16,11 +16,16 @@ import com.example.annotation.BrushCatalog
 import com.example.annotation.EraserMode
 import com.example.annotation.InkPoint
 import com.example.annotation.InkStroke
+import com.example.annotation.InkTape
+import com.example.annotation.InkTapeStyle
 import com.example.annotation.Ruler
 import com.example.annotation.ShapeGeometry
 import com.example.annotation.ShapeKind
 import com.example.annotation.ShapeLibrary
 import com.example.annotation.SolidPen
+import com.example.annotation.TapeMode
+import com.example.annotation.TapePattern
+import com.example.annotation.VariableWidthInk
 import com.example.annotation.laserAlphaForIdleTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -161,13 +166,37 @@ class ExampleRobolectricTest {
 
         val controller = AnnotationEngineController(context)
         controller.updateSelectedBrush {
-            it.copy(neon = true, neonStrength = 0.82f, scale = false)
+            it.copy(
+                neon = true,
+                neonStrength = 0.82f,
+                scale = false,
+                speedStrength = 0.72f,
+                speedConfigured = true,
+                speedSmoothing = 37f,
+                speedTop = 0.8f,
+                speedPressureEnabled = false,
+                speedPressureMinFactor = 0.22f,
+                taperPressureEnabled = true,
+                taperPressureMinFactor = 0.48f,
+                taperEnabled = true,
+                taperMinFactor = 0.18f
+            )
         }
 
         val reopened = AnnotationEngineController(context)
         assertTrue(reopened.state.value.selectedBrush.neon)
         assertEquals(0.82f, reopened.state.value.selectedBrush.neonStrength, 0.001f)
         assertFalse(reopened.state.value.selectedBrush.scale)
+        assertEquals(0.72f, reopened.state.value.selectedBrush.speedStrength, 0.001f)
+        assertTrue(reopened.state.value.selectedBrush.speedConfigured)
+        assertEquals(37f, reopened.state.value.selectedBrush.speedSmoothing, 0.001f)
+        assertEquals(0.8f, reopened.state.value.selectedBrush.speedTop, 0.001f)
+        assertFalse(reopened.state.value.selectedBrush.speedPressureEnabled)
+        assertEquals(0.22f, reopened.state.value.selectedBrush.speedPressureMinFactor, 0.001f)
+        assertTrue(reopened.state.value.selectedBrush.taperPressureEnabled)
+        assertEquals(0.48f, reopened.state.value.selectedBrush.taperPressureMinFactor, 0.001f)
+        assertTrue(reopened.state.value.selectedBrush.taperEnabled)
+        assertEquals(0.18f, reopened.state.value.selectedBrush.taperMinFactor, 0.001f)
         assertEquals(1f, reopened.state.value.selectedBrush.widthAtZoom(2f), 0.001f)
 
         reopened.selectBrushVariant(BrushCatalog.forType("Pen").last())
@@ -178,6 +207,115 @@ class ExampleRobolectricTest {
         assertFalse(reopened.state.value.selectedBrush.neon)
         assertTrue(reopened.state.value.selectedBrush.scale)
         assertEquals(3f, reopened.state.value.selectedBrush.widthAtZoom(2f), 0.001f)
+    }
+
+    @Test
+    fun `speed and taper width profiles respond to stroke timing and length`() {
+        fun stroke(times: List<Long>) = InkStroke(
+            brush = "Pen",
+            width = 5f,
+            color = 0xFF112233.toInt(),
+            points = listOf(0.1f, 0.2f, 0.3f).mapIndexed { index, x ->
+                InkPoint(x, 0.5f, pressure = 0.8f, elapsedMillis = times[index])
+            },
+            speedStrength = 0.8f,
+            speedSmoothing = 0f,
+            speedTop = 0.6f
+        )
+
+        val slow = VariableWidthInk.widthFactors(stroke(listOf(0L, 500L, 1_000L)), 600f, 600f, 1f)
+        val fast = VariableWidthInk.widthFactors(stroke(listOf(0L, 10L, 20L)), 600f, 600f, 1f)
+        assertTrue(fast.average() < slow.average())
+
+        val taper = stroke(listOf(0L, 500L, 1_000L)).copy(
+            speedStrength = 0f,
+            taperEnabled = true,
+            taperMinFactor = 0.2f
+        )
+        val taperedWidths = VariableWidthInk.widthFactors(taper, 600f, 600f, 1f)
+        assertTrue(taperedWidths.first() > taperedWidths.last())
+
+        val shortTaper = taper.copy(
+            points = listOf(
+                InkPoint(0.1f, 0.5f, pressure = 0.8f),
+                InkPoint(0.105f, 0.5f, pressure = 0.8f)
+            )
+        )
+        val shortWidths = VariableWidthInk.widthFactors(shortTaper, 600f, 600f, 1f)
+        assertEquals(shortWidths.first(), shortWidths.last(), 0.001f)
+
+        val zoomSensitiveTaper = taper.copy(
+            points = listOf(
+                InkPoint(0.1f, 0.5f, pressure = 0.8f),
+                InkPoint(0.11f, 0.5f, pressure = 0.8f)
+            )
+        )
+        val zoomedOut = VariableWidthInk.widthFactors(zoomSensitiveTaper, 600f, 600f, 1f, 0.5f)
+        val zoomedIn = VariableWidthInk.widthFactors(zoomSensitiveTaper, 600f, 600f, 1f, 2f)
+        assertEquals(zoomedOut.first(), zoomedOut.last(), 0.001f)
+        assertTrue(zoomedIn.first() > zoomedIn.last())
+
+        val pressureStroke = stroke(listOf(0L, 500L, 1_000L)).copy(
+            speedStrength = 0f,
+            points = listOf(
+                InkPoint(0.1f, 0.5f, pressure = 0f),
+                InkPoint(0.5f, 0.5f, pressure = 1f)
+            ),
+            pressureEnabled = true,
+            pressureMinFactor = 0.2f
+        )
+        val pressureWidths = VariableWidthInk.widthFactors(pressureStroke, 600f, 600f, 1f)
+        val fixedWidths = VariableWidthInk.widthFactors(
+            pressureStroke.copy(pressureEnabled = false),
+            600f,
+            600f,
+            1f
+        )
+        assertTrue(pressureWidths.first() < pressureWidths.last())
+        assertEquals(fixedWidths.first(), fixedWidths.last(), 0.001f)
+    }
+
+    @Test
+    fun `tape style persists and tape peeling participates in undo history`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        val tapeStyle = InkTapeStyle(
+            mode = TapeMode.FREEHAND,
+            pattern = TapePattern.DOTS,
+            widthDp = 36f,
+            color = 0xFF71DCC8.toInt()
+        )
+        controller.updateTapeStyle(tapeStyle)
+        controller.selectTool(AnnotationTool.TAPE)
+        assertTrue(controller.needsCanvasTouchWindow)
+        assertEquals(tapeStyle, AnnotationEngineController(context).state.value.tapeStyle)
+
+        controller.addTape(
+            InkTape(
+                points = listOf(InkPoint(0.1f, 0.5f), InkPoint(0.5f, 0.5f)),
+                style = tapeStyle
+            )
+        )
+        assertTrue(controller.state.value.hasAnnotations)
+        assertTrue(controller.toggleTapeAt(0.3f, 0.5f, 600f, 600f, 1f, 1f))
+        assertTrue(controller.currentSnapshot.tapes.single().peeled)
+
+        controller.undo()
+        assertFalse(controller.currentSnapshot.tapes.single().peeled)
+        controller.undo()
+        assertTrue(controller.currentSnapshot.tapes.isEmpty())
+        controller.redo()
+        assertEquals(1, controller.currentSnapshot.tapes.size)
+
+        controller.setAllTapesPeeled(true)
+        assertTrue(controller.currentSnapshot.tapes.single().peeled)
+        controller.setAllTapesPeeled(false)
+        assertFalse(controller.currentSnapshot.tapes.single().peeled)
     }
 
     @Test

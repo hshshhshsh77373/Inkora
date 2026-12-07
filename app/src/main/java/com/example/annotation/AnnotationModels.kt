@@ -37,6 +37,9 @@ fun colorWithAlpha(rgbColor: Int, alphaFraction: Float): Int {
 
 enum class AnnotationTool {
     PEN,
+    SPEED,
+    TAPER,
+    TAPE,
     ERASER,
     LASER,
     SHAPE,
@@ -49,6 +52,9 @@ enum class AnnotationToolDialogType {
     MORE_TOOLS,
     TIMER,
     COUNTDOWN,
+    SPEED,
+    TAPER,
+    TAPE,
     COLOR_PICKER,
     PEN_BRUSH,
     ERASER,
@@ -88,7 +94,34 @@ data class InkStroke(
     val angle: Float = 0f,
     val variant: String = "",
     val neon: Boolean = false,
-    val neonStrength: Float = 0.6f
+    val neonStrength: Float = 0.6f,
+    val speedStrength: Float = 0f,
+    val speedEnabled: Boolean = false,
+    val speedSmoothing: Float = 25f,
+    val speedTop: Float = 0.6f,
+    val pressureEnabled: Boolean = true,
+    val pressureMinFactor: Float = 0.35f,
+    val taperEnabled: Boolean = false,
+    val taperMinFactor: Float = 0.5f,
+    val creationOrder: Long = 0L
+)
+
+enum class TapeMode { STRAIGHT, RECTANGLE, FREEHAND }
+enum class TapePattern { SOLID, STRIPES, DOTS, GRID }
+
+data class InkTapeStyle(
+    val mode: TapeMode = TapeMode.STRAIGHT,
+    val pattern: TapePattern = TapePattern.STRIPES,
+    val widthDp: Float = 28f,
+    val color: Int = 0xFFFFD66B.toInt()
+)
+
+data class InkTape(
+    val id: String = UUID.randomUUID().toString(),
+    val points: List<InkPoint>,
+    val style: InkTapeStyle,
+    val peeled: Boolean = false,
+    val creationOrder: Long = 0L
 )
 
 data class InkText(
@@ -146,7 +179,8 @@ data class AnnotationSnapshot(
     val strokes: List<InkStroke> = emptyList(),
     val texts: List<InkText> = emptyList(),
     val images: List<InkImage> = emptyList(),
-    val blocks: List<InkBlock> = emptyList()
+    val blocks: List<InkBlock> = emptyList(),
+    val tapes: List<InkTape> = emptyList()
 )
 
 data class ScreenColorSamplingCallbacks(
@@ -170,7 +204,20 @@ data class BrushStyle(
     val variant: String = "",
     val neon: Boolean = false,
     val neonStrength: Float = 0.6f,
-    val scale: Boolean = true
+    val scale: Boolean = true,
+    val speedStrength: Float = 0f,
+    val speedConfigured: Boolean = false,
+    val speedSmoothing: Float = 25f,
+    val speedTop: Float = 0.6f,
+    val effectSpeedEnabled: Boolean = false,
+    val speedPressureEnabled: Boolean = true,
+    val speedPressureMinFactor: Float = 0.35f,
+    val taperPressureEnabled: Boolean = true,
+    val taperPressureMinFactor: Float = 0.45f,
+    val effectPressureEnabled: Boolean = true,
+    val effectPressureMinFactor: Float = 0.35f,
+    val taperEnabled: Boolean = false,
+    val taperMinFactor: Float = 0.5f
 ) {
     fun widthAtZoom(zoom: Float): Float =
         if (name == "Pen" && !scale) width / zoom.coerceAtLeast(0.1f) else width

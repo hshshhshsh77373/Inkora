@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -87,6 +88,13 @@ import com.example.ui.theme.RetroTextMuted
 import com.example.ui.theme.RetroTextWarm
 import com.example.ui.theme.RetroVoid
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 /**
@@ -639,8 +647,10 @@ fun BrushWavePreview(
     style: BrushStyle,
     height: Dp = 54.dp,
     waveCycles: Float = 1.5f,
+    fitToHeight: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current.density
     val previewEngine = remember { JetpackInkEngine() }
     DisposableEffect(previewEngine) {
         onDispose { previewEngine.release() }
@@ -649,7 +659,9 @@ fun BrushWavePreview(
     val responsive = BrushCatalog.pressureResponsive(style.name)
     val previewStroke = remember(
         style.name, style.width, style.color, style.sensitivity,
-        style.texture, style.grain, style.angle, style.variant, style.neon, style.neonStrength, waveCycles
+        style.texture, style.grain, style.angle, style.variant, style.neon, style.neonStrength,
+        style.speedStrength, style.speedSmoothing, style.speedTop, style.taperEnabled, style.taperMinFactor,
+        style.effectSpeedEnabled, style.effectPressureEnabled, style.effectPressureMinFactor, waveCycles, fitToHeight
     ) {
         val count = 48
         val pts = (0..count).map { i ->
@@ -660,7 +672,7 @@ fun BrushWavePreview(
             InkPoint(
                 x = x,
                 y = y,
-                pressure = style.mapPressure(rawP),
+                pressure = if (fitToHeight) rawP else style.mapPressure(rawP),
                 elapsedMillis = i * 8L
             )
         }
@@ -676,7 +688,15 @@ fun BrushWavePreview(
             angle = style.angle,
             variant = style.variant,
             neon = style.name == "Pen" && style.neon,
-            neonStrength = style.neonStrength.coerceIn(0f, 1f)
+            neonStrength = style.neonStrength.coerceIn(0f, 1f),
+            speedStrength = if (fitToHeight) style.speedStrength else 0f,
+            speedEnabled = fitToHeight && style.effectSpeedEnabled,
+            speedSmoothing = style.speedSmoothing,
+            speedTop = style.speedTop,
+            taperEnabled = fitToHeight && style.taperEnabled,
+            taperMinFactor = style.taperMinFactor,
+            pressureEnabled = fitToHeight && style.effectPressureEnabled,
+            pressureMinFactor = style.effectPressureMinFactor
         )
     }
 
@@ -711,6 +731,11 @@ fun BrushWavePreview(
         Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
+                val renderedStroke = if (fitToHeight) {
+                    fittedEffectPreview(previewStroke, style, size.width, size.height, density, waveCycles)
+                } else {
+                    previewStroke
+                }
                 // Subtle warm graph-paper grid matching reference screenshot
                 val cell = 9.dp.toPx()
                 var gx = cell
@@ -724,21 +749,91 @@ fun BrushWavePreview(
                     gy += cell
                 }
                 if (style.name == "Pen" && style.neon) {
-                    val neonStroke = previewStroke.copy(
-                        color = AnnotationRenderer.neonBodyColor(previewStroke.color)
+                    val neonStroke = renderedStroke.copy(
+                        color = AnnotationRenderer.neonBodyColor(renderedStroke.color)
                     )
                     AnnotationRenderer.drawNeonGlow(
-                        nc, previewStroke.points, previewStroke.width, neonStroke.color,
+                        nc, renderedStroke.points, renderedStroke.width, neonStroke.color,
                         previewStroke.neonStrength, size.width, size.height, 1f
                     )
-                    previewEngine.draw(nc, neonStroke, size.width, size.height, 1f)
+                    if (renderedStroke.taperEnabled || renderedStroke.speedEnabled || renderedStroke.speedStrength > 0f) {
+                        AnnotationRenderer.drawStroke(nc, neonStroke, size.width, size.height, density = density)
+                    } else {
+                        previewEngine.draw(nc, neonStroke, size.width, size.height, 1f)
+                    }
                     AnnotationRenderer.drawNeonCore(
-                        nc, previewStroke.points, previewStroke.width, size.width, size.height
+                        nc, renderedStroke.points, renderedStroke.width, size.width, size.height
                     )
                 } else {
-                    previewEngine.draw(nc, previewStroke, size.width, size.height, 1f)
+                    if (renderedStroke.taperEnabled || renderedStroke.speedEnabled || renderedStroke.speedStrength > 0f) {
+                        AnnotationRenderer.drawStroke(nc, renderedStroke, size.width, size.height, density = density)
+                    } else {
+                        previewEngine.draw(nc, renderedStroke, size.width, size.height, 1f)
+                    }
                 }
+
             }
         }
     }
+}
+
+private fun fittedEffectPreview(
+    source: InkStroke,
+    style: BrushStyle,
+    width: Float,
+    height: Float,
+    density: Float,
+    waveCycles: Float
+): InkStroke {
+    if (width <= 0f || height <= 0f) return source
+    val safeDensity = density.coerceAtLeast(0.1f)
+    val brushWidthDp = style.width.coerceAtLeast(0.1f)
+    val targetWidthPx = min(max(brushWidthDp * safeDensity, 1.5f), height * 0.55f)
+    val scale = targetWidthPx / (brushWidthDp * safeDensity)
+    val canvasWidth = width / scale
+    val canvasHeight = height / scale
+    val dp = safeDensity / scale
+    val pad = min(16f * dp + brushWidthDp / 2f, canvasWidth * 0.25f)
+    val centerY = canvasHeight / 2f
+    val room = max(canvasHeight / 2f - brushWidthDp / 2f - 5f * dp, 0f)
+    val amplitude = min(room, canvasHeight * 0.27f)
+    val turns = waveCycles.toDouble()
+    val lightest = if (style.effectSpeedEnabled) 0.55 else 0.2
+    var elapsed = 0.0
+    var previousX = 0.0
+    var previousY = 0.0
+    val count = 120
+    val points = (0 until count).map { index ->
+        val fraction = index / (count - 1f)
+        val u = fraction.toDouble()
+        val phase = 2.0 * PI * turns * u
+        val x = pad + fraction * (canvasWidth - 2f * pad)
+        val y = centerY + amplitude * cos(phase).toFloat() * (1f - 0.2f * fraction)
+        if (index > 0) {
+            val speed = 0.05 + (0.7 - 0.05) * abs(sin(phase)).pow(3.0)
+            elapsed += hypot(x - previousX, y - previousY) / dp / speed
+        }
+        val pressure = lightest + (1.0 - lightest) *
+            (0.5 - 0.5 * cos(2.0 * PI * u)).pow(0.7)
+        previousX = x.toDouble()
+        previousY = y.toDouble()
+        InkPoint(
+            x = x * scale / width,
+            y = y * scale / height,
+            pressure = pressure.toFloat(),
+            elapsedMillis = elapsed.roundToLong()
+        )
+    }
+    return source.copy(
+        width = targetWidthPx * 600f / width,
+        points = points,
+        pressureEnabled = style.effectPressureEnabled,
+        pressureMinFactor = style.effectPressureMinFactor,
+        speedEnabled = style.effectSpeedEnabled,
+        speedStrength = style.speedStrength,
+        speedSmoothing = style.speedSmoothing,
+        speedTop = style.speedTop,
+        taperEnabled = style.taperEnabled,
+        taperMinFactor = style.taperMinFactor
+    )
 }

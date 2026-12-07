@@ -32,6 +32,7 @@ class AnnotationInkCanvasView(
     private enum class ActiveGesture {
         NONE,
         PEN,
+        TAPE,
         ERASER_SWEEP,
         ERASER_LASSO,
         LASER,
@@ -87,6 +88,8 @@ class AnnotationInkCanvasView(
     private var rulerSnapSide: Int? = null
     private var snappedLineStart: InkPoint? = null
     private var snappedToLine: Boolean = false
+    private val activeTapePoints = mutableListOf<InkPoint>()
+    private var tapePreview: InkTape? = null
 
     // Erase state
     private var eraseBeforeSnapshot: AnnotationSnapshot? = null
@@ -362,7 +365,13 @@ class AnnotationInkCanvasView(
                     finishFreePolygonDraft()
                 }
 
-                if (effectiveTool in setOf(AnnotationTool.PEN, AnnotationTool.SHAPE, AnnotationTool.LASSO) &&
+                if (effectiveTool in setOf(
+                        AnnotationTool.PEN,
+                        AnnotationTool.SPEED,
+                        AnnotationTool.TAPER,
+                        AnnotationTool.SHAPE,
+                        AnnotationTool.LASSO
+                    ) &&
                     ui.hasSelection && beginSelectionTransform(sx, sy, ui, w, h)
                 ) {
                     return true
@@ -388,6 +397,18 @@ class AnnotationInkCanvasView(
                     AnnotationTool.FILL -> {
                         gesture = ActiveGesture.NONE
                         controller.toggleFillAt(norm.x, norm.y)
+                    }
+                    AnnotationTool.TAPE -> {
+                        if (controller.toggleTapeAt(norm.x, norm.y, w, h, density, ui.zoom)) {
+                            gesture = ActiveGesture.NONE
+                            postInvalidateOnAnimation()
+                        } else {
+                            activeTapePoints.clear()
+                            activeTapePoints += InkPoint(norm.x, norm.y, elapsedMillis = 0L)
+                            tapePreview = InkTape(points = activeTapePoints.toList(), style = ui.tapeStyle)
+                            gesture = ActiveGesture.TAPE
+                            postInvalidateOnAnimation()
+                        }
                     }
                     AnnotationTool.ERASER -> {
                         eraseBeforeSnapshot = controller.currentSnapshot
@@ -462,7 +483,9 @@ class AnnotationInkCanvasView(
                         lassoPoints += norm
                         postInvalidateOnAnimation()
                     }
-                    AnnotationTool.PEN -> {
+                    AnnotationTool.PEN,
+                    AnnotationTool.SPEED,
+                    AnnotationTool.TAPER -> {
                         // Quick check if tapping near ruler edge to snap stroke along straightedge
                         rulerSnapSide = rulerSnapSideAt(sx, sy)
                         val projected = rulerSnapSide?.let { controller.ruler.projectToEdge(sx, sy, it) }
@@ -470,7 +493,27 @@ class AnnotationInkCanvasView(
                         val drawSy = projected?.y ?: sy
                         val drawNorm = screenToNorm(drawSx, drawSy, ui, w, h)
                         val selectedBrush = ui.selectedBrush
-                        val brush = selectedBrush.copy(width = selectedBrush.widthAtZoom(ui.zoom))
+                        val brush = selectedBrush.copy(
+                            width = selectedBrush.widthAtZoom(ui.zoom),
+                            speedStrength = if (effectiveTool == AnnotationTool.SPEED) {
+                                if (selectedBrush.speedConfigured) selectedBrush.speedStrength
+                                else BrushCatalog.DEFAULT_SPEED_STRENGTH
+                            } else {
+                                0f
+                            },
+                            effectSpeedEnabled = effectiveTool == AnnotationTool.SPEED,
+                            effectPressureEnabled = if (effectiveTool == AnnotationTool.SPEED) {
+                                selectedBrush.speedPressureEnabled
+                            } else {
+                                selectedBrush.taperPressureEnabled
+                            },
+                            effectPressureMinFactor = if (effectiveTool == AnnotationTool.SPEED) {
+                                selectedBrush.speedPressureMinFactor
+                            } else {
+                                selectedBrush.taperPressureMinFactor
+                            },
+                            taperEnabled = effectiveTool == AnnotationTool.TAPER
+                        )
                         activeBrush = brush
                         activeStrokeStartMs = event.eventTime
                         lastSampleX = drawSx
@@ -481,7 +524,9 @@ class AnnotationInkCanvasView(
                         val pressure = computeEffectivePressure(event, brush, ui, 0f)
                         val pt = InkPoint(drawNorm.x, drawNorm.y, pressure, 0L)
                         activeLivePoints += pt
-                        inkEngine.append(pt, brush.forInkRendering(), w, h)
+                        if (!brush.taperEnabled && !brush.effectSpeedEnabled) {
+                            inkEngine.append(pt, brush.forInkRendering(), w, h)
+                        }
                         gesture = ActiveGesture.PEN
                         if (ui.holdToSnapShape && rulerSnapSide == null) {
                             handler.postDelayed(holdSnapRunnable, HOLD_SNAP_MS)
@@ -663,6 +708,26 @@ class AnnotationInkCanvasView(
                         )
                         postInvalidateOnAnimation()
                     }
+                    ActiveGesture.TAPE -> {
+                        val style = ui.tapeStyle
+                        val point = InkPoint(norm.x, norm.y, elapsedMillis = event.eventTime)
+                        if (style.mode == TapeMode.FREEHAND) {
+                            val last = activeTapePoints.lastOrNull()
+                            if (last == null || hypot(
+                                    (point.x - last.x) * w,
+                                    (point.y - last.y) * h
+                                ) * ui.zoom >= 3f * density
+                            ) {
+                                activeTapePoints += point
+                            }
+                        } else if (activeTapePoints.size == 1) {
+                            activeTapePoints += point
+                        } else {
+                            activeTapePoints[activeTapePoints.lastIndex] = point
+                        }
+                        tapePreview = InkTape(points = activeTapePoints.toList(), style = style)
+                        postInvalidateOnAnimation()
+                    }
                     ActiveGesture.NONE -> Unit
                 }
                 return true
@@ -686,6 +751,20 @@ class AnnotationInkCanvasView(
                 handler.removeCallbacks(holdSnapRunnable)
                 val cancelled = action == MotionEvent.ACTION_CANCEL
                 when (gesture) {
+                    ActiveGesture.TAPE -> {
+                        val preview = tapePreview
+                        val distance = activeTapePoints.zipWithNext().sumOf { (a, b) ->
+                            hypot(
+                                (b.x - a.x) * w.toDouble(),
+                                (b.y - a.y) * h.toDouble()
+                            )
+                        } * ui.zoom
+                        if (!cancelled && preview != null && distance >= 6f * density) {
+                            controller.addTape(preview)
+                        }
+                        activeTapePoints.clear()
+                        tapePreview = null
+                    }
                     ActiveGesture.PEN -> {
                         val brush = activeBrush
                         if (!cancelled && brush != null && activeLivePoints.isNotEmpty()) {
@@ -700,9 +779,21 @@ class AnnotationInkCanvasView(
                                 angle = brush.angle,
                                 variant = brush.variant,
                                 neon = brush.name == "Pen" && brush.neon,
-                                neonStrength = brush.neonStrength.coerceIn(0f, 1f)
+                                neonStrength = brush.neonStrength.coerceIn(0f, 1f),
+                                speedStrength = brush.speedStrength,
+                                speedEnabled = brush.effectSpeedEnabled,
+                                speedSmoothing = brush.speedSmoothing,
+                                speedTop = brush.speedTop,
+                                pressureEnabled = brush.effectPressureEnabled,
+                                pressureMinFactor = brush.effectPressureMinFactor,
+                                taperEnabled = brush.taperEnabled,
+                                taperMinFactor = brush.taperMinFactor
                             )
-                            inkEngine.finish(stroke)
+                            if (!brush.taperEnabled && !brush.effectSpeedEnabled) {
+                                inkEngine.finish(stroke)
+                            } else {
+                                inkEngine.clearLive()
+                            }
                             controller.addStroke(stroke)
                         } else {
                             inkEngine.clearLive()
@@ -879,7 +970,9 @@ class AnnotationInkCanvasView(
             rebuildStraightLiveLine(start, pt, brush)
         } else {
             activeLivePoints += pt
-            inkEngine.append(pt, brush.forInkRendering(), w, h)
+            if (!brush.taperEnabled && !brush.effectSpeedEnabled) {
+                inkEngine.append(pt, brush.forInkRendering(), w, h)
+            }
             if (ui.holdToSnapShape && rulerSnapSide == null && dist > 6f * density) {
                 handler.removeCallbacks(holdSnapRunnable)
                 handler.postDelayed(holdSnapRunnable, HOLD_SNAP_MS)
@@ -906,7 +999,9 @@ class AnnotationInkCanvasView(
         inkEngine.clearLive()
         val w = width.toFloat()
         val h = height.toFloat()
-        line.forEach { inkEngine.append(it, brush.forInkRendering(), w, h) }
+        if (!brush.taperEnabled && !brush.effectSpeedEnabled) {
+            line.forEach { inkEngine.append(it, brush.forInkRendering(), w, h) }
+        }
     }
 
     private fun computeEffectivePressure(
@@ -928,7 +1023,8 @@ class AnnotationInkCanvasView(
             val tiltNorm = (rawTiltOverride / (Math.PI.toFloat() / 2f)).coerceIn(0f, 1f)
             p *= curveScale(tiltNorm, ui.tiltCurve)
         }
-        return brush.mapPressure(p.coerceIn(0f, 1f))
+        val effective = p.coerceIn(0f, 1f)
+        return if (brush.taperEnabled || brush.effectSpeedEnabled) effective else brush.mapPressure(effective)
     }
 
     private fun recordLaserActivity(eventTime: Long) {
@@ -1069,28 +1165,61 @@ class AnnotationInkCanvasView(
             AnnotationRenderer.drawImage(canvas, context, image, w, h)
         }
 
-        // Committed strokes & shapes
-        snap.strokes.forEach { stroke ->
-            AnnotationRenderer.drawStroke(canvas, stroke, w, h, inkEngine, ui.zoom)
+        // Strokes and tape share a creation order so later ink sits above an earlier tape.
+        val orderedLayers: List<Pair<Long, Any>> =
+            snap.strokes.map { it.creationOrder to (it as Any) } +
+                snap.tapes.map { it.creationOrder to (it as Any) }
+        orderedLayers.sortedBy { it.first }.forEach { (_, layer) ->
+            when (layer) {
+                is InkStroke -> AnnotationRenderer.drawStroke(canvas, layer, w, h, inkEngine, ui.zoom, density)
+                is InkTape -> InkTapeGeometry.draw(canvas, layer, w, h, density, ui.zoom)
+            }
         }
 
         // Live in-progress stroke
         if (gesture == ActiveGesture.PEN) {
+            val liveBrush = activeBrush
+            if (liveBrush?.let { it.taperEnabled || it.effectSpeedEnabled } == true) {
+                AnnotationRenderer.drawStroke(
+                    canvas,
+                    InkStroke(
+                        brush = liveBrush.name,
+                        width = liveBrush.width,
+                        color = liveBrush.color,
+                        points = activeLivePoints,
+                        speedStrength = liveBrush.speedStrength,
+                        speedEnabled = liveBrush.effectSpeedEnabled,
+                        speedSmoothing = liveBrush.speedSmoothing,
+                        speedTop = liveBrush.speedTop,
+                        pressureEnabled = liveBrush.effectPressureEnabled,
+                        pressureMinFactor = liveBrush.effectPressureMinFactor,
+                        taperEnabled = liveBrush.taperEnabled,
+                        taperMinFactor = liveBrush.taperMinFactor
+                    ),
+                    w,
+                    h,
+                    viewportZoom = ui.zoom,
+                    density = density
+                )
+            } else {
+                inkEngine.drawLive(canvas, width, height, ui.zoom)
+            }
             activeBrush?.takeIf { it.name == "Pen" && it.neon }?.let { brush ->
                 AnnotationRenderer.drawNeonGlow(
                     canvas, activeLivePoints, brush.width, AnnotationRenderer.neonBodyColor(brush.color),
                     brush.neonStrength, w, h, ui.zoom
                 )
             }
-            inkEngine.drawLive(canvas, width, height, ui.zoom)
             activeBrush?.takeIf { it.name == "Pen" && it.neon }?.let { brush ->
                 AnnotationRenderer.drawNeonCore(canvas, activeLivePoints, brush.width, w, h)
             }
         }
 
+        tapePreview?.let { InkTapeGeometry.draw(canvas, it, w, h, density, ui.zoom) }
+
         // Live shape preview
         shapePreviewStroke?.let { preview ->
-            AnnotationRenderer.drawStroke(canvas, preview, w, h, inkEngine, ui.zoom)
+            AnnotationRenderer.drawStroke(canvas, preview, w, h, inkEngine, ui.zoom, density)
         }
 
         // Text & Timestamp cards

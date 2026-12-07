@@ -94,9 +94,14 @@ object AnnotationRenderer {
         width: Float,
         height: Float,
         ink: JetpackInkEngine? = null,
-        viewportZoom: Float = 1f
+        viewportZoom: Float = 1f,
+        density: Float = 1f
     ) {
         if (stroke.points.isEmpty()) return
+        if (stroke.taperEnabled || stroke.speedEnabled || stroke.speedStrength > 0f) {
+            VariableWidthInk.draw(canvas, stroke, width, height, density, viewportZoom)
+            return
+        }
         if (SolidPen.isCoded(stroke)) {
             drawSolid(canvas, stroke, width, height)
             return

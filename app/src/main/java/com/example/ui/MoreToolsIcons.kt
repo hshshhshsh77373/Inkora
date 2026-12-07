@@ -136,6 +136,55 @@ fun PixelMtCountdownIcon(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+fun PixelInkToolsSectionIcon(modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val g = 16f
+            mpx(g, 2f, 3f, 12f, 10f, MtOutline)
+            mpx(g, 3f, 4f, 10f, 8f, MtGoldDark)
+            mpx(g, 4f, 9f, 2f, 2f, MtGoldBright)
+            mpx(g, 7f, 7f, 2f, 4f, MtAmberWarm)
+            mpx(g, 10f, 5f, 2f, 6f, MtGoldMid)
+            mpx(g, 3f, 13f, 10f, 1f, MtGoldBright)
+        }
+    }
+
+@Composable
+fun PixelMtSpeedIcon(modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val g = 16f
+            mpx(g, 2f, 3f, 5f, 2f, MtGoldDeep)
+            mpx(g, 5f, 7f, 6f, 2f, MtGoldMid)
+            mpx(g, 9f, 11f, 5f, 2f, MtGoldBright)
+            mpx(g, 7f, 4f, 2f, 2f, MtCream)
+            mpx(g, 10f, 8f, 2f, 2f, MtCream)
+        }
+    }
+
+@Composable
+fun PixelMtTaperIcon(modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val g = 16f
+            mpx(g, 2f, 3f, 12f, 2f, MtGoldBright)
+            mpx(g, 3f, 6f, 10f, 2f, MtGoldMid)
+            mpx(g, 5f, 9f, 6f, 2f, MtAmberWarm)
+            mpx(g, 7f, 12f, 2f, 2f, MtGoldDeep)
+        }
+    }
+
+@Composable
+fun PixelMtTapeIcon(modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val g = 16f
+            mpx(g, 2f, 4f, 12f, 9f, MtOutline)
+            mpx(g, 3f, 5f, 10f, 7f, MtGoldMid)
+            mpx(g, 4f, 5f, 2f, 7f, MtGoldBright)
+            mpx(g, 8f, 5f, 1f, 7f, MtGoldDeep)
+            mpx(g, 11f, 5f, 1f, 7f, MtGoldBright)
+            mpx(g, 3f, 12f, 10f, 2f, MtGoldDark)
+        }
+    }
+
 /** Section 3 header icon: diagonal golden pixel wrench. */
 @Composable
 fun PixelWrenchSectionIcon(modifier: Modifier = Modifier) {

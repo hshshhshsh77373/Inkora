@@ -21,6 +21,7 @@ data class AnnotationUiState(
     val openDialog: AnnotationToolDialogType? = null,
     val brushPresets: List<BrushStyle> = emptyList(),
     val selectedBrushId: String = "Pen",
+    val tapeStyle: InkTapeStyle = InkTapeStyle(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val hasAnnotations: Boolean = false,
@@ -83,6 +84,7 @@ data class AnnotationUiState(
 
     val isMoreToolsHighlight: Boolean
         get() = openDialog == AnnotationToolDialogType.MORE_TOOLS ||
+            activeTool in setOf(AnnotationTool.SPEED, AnnotationTool.TAPER, AnnotationTool.TAPE) ||
             activeTool == AnnotationTool.FILL ||
             activeTool == AnnotationTool.PAN ||
             isRulerVisible ||
@@ -101,6 +103,7 @@ class AnnotationEngineController(context: Context) {
     val ruler = Ruler()
 
     private var snapshot = AnnotationSnapshot()
+    private var nextCreationOrder = 1L
     private var pendingStickyNote: InkBlock? = null
     private val undoStack = ArrayDeque<AnnotationSnapshot>()
     private val redoStack = ArrayDeque<AnnotationSnapshot>()
@@ -135,6 +138,12 @@ class AnnotationEngineController(context: Context) {
         val savedLassoKind = LassoKind.entries.firstOrNull {
             it.name == prefs.getString(KEY_LASSO_KIND, null)
         } ?: LassoKind.Freeform
+        val savedTapeStyle = InkTapeStyle(
+            mode = TapeMode.entries.firstOrNull { it.name == prefs.getString(KEY_TAPE_MODE, null) } ?: TapeMode.STRAIGHT,
+            pattern = TapePattern.entries.firstOrNull { it.name == prefs.getString(KEY_TAPE_PATTERN, null) } ?: TapePattern.STRIPES,
+            widthDp = prefs.getFloat(KEY_TAPE_WIDTH, 28f).coerceIn(8f, 120f),
+            color = prefs.getInt(KEY_TAPE_COLOR, 0xFFFFD66B.toInt()) or (0xFF shl 24)
+        )
 
         val pressureCurve = ResponseCurve.decode(
             prefs.getString(KEY_PRESSURE_CURVE_PRESET, null),
@@ -156,6 +165,7 @@ class AnnotationEngineController(context: Context) {
             AnnotationUiState(
                 brushPresets = loadedPresets,
                 selectedBrushId = savedBrushId,
+                tapeStyle = savedTapeStyle,
                 eraserMode = savedEraserMode,
                 eraserWidth = prefs.getFloat(KEY_ERASER_WIDTH, 22f).coerceIn(4f, 80f),
                 eraserAutoDeselect = prefs.getBoolean(KEY_ERASER_AUTO_DESELECT, false),
@@ -197,7 +207,9 @@ class AnnotationEngineController(context: Context) {
         get() = snapshot
 
     val needsCanvasTouchWindow: Boolean
-        get() = _state.value.fingerDraws || _state.value.activeTool == AnnotationTool.PAN || ruler.visible
+        get() = _state.value.fingerDraws ||
+            _state.value.activeTool in setOf(AnnotationTool.PAN, AnnotationTool.TAPE) ||
+            ruler.visible
 
     private fun pushHistory(before: AnnotationSnapshot) {
         undoStack.addLast(before)
@@ -210,7 +222,8 @@ class AnnotationEngineController(context: Context) {
         val hasAny = snapshot.strokes.isNotEmpty() ||
             snapshot.texts.isNotEmpty() ||
             snapshot.images.isNotEmpty() ||
-            snapshot.blocks.isNotEmpty()
+            snapshot.blocks.isNotEmpty() ||
+            snapshot.tapes.isNotEmpty()
         val hasClip = clipboardStrokes.isNotEmpty() ||
             clipboardText != null ||
             clipboardBlock != null ||
@@ -385,6 +398,40 @@ class AnnotationEngineController(context: Context) {
         }
         brushStore.save(next)
         _state.update { it.copy(brushPresets = next) }
+    }
+
+    fun applyBrushEffect(tool: AnnotationTool, style: BrushStyle) {
+        require(tool == AnnotationTool.SPEED || tool == AnnotationTool.TAPER)
+        updateSelectedBrush { current ->
+            style.copy(
+                name = current.name,
+                presetId = current.presetId,
+                label = current.label,
+                color = current.color,
+                texture = current.texture,
+                grain = current.grain,
+                angle = current.angle,
+                variant = current.variant,
+                neon = current.neon,
+                neonStrength = current.neonStrength,
+                scale = current.scale
+            )
+        }
+        selectTool(tool)
+    }
+
+    fun updateTapeStyle(style: InkTapeStyle) {
+        val safe = style.copy(
+            widthDp = style.widthDp.coerceIn(8f, 120f),
+            color = style.color or (0xFF shl 24)
+        )
+        prefs.edit()
+            .putString(KEY_TAPE_MODE, safe.mode.name)
+            .putString(KEY_TAPE_PATTERN, safe.pattern.name)
+            .putFloat(KEY_TAPE_WIDTH, safe.widthDp)
+            .putInt(KEY_TAPE_COLOR, safe.color)
+            .apply()
+        _state.update { it.copy(tapeStyle = safe) }
     }
 
     fun addBrushPreset() {
@@ -703,8 +750,37 @@ class AnnotationEngineController(context: Context) {
 
     fun addStroke(stroke: InkStroke) {
         val before = snapshot
-        snapshot = snapshot.copy(strokes = snapshot.strokes + stroke)
+        snapshot = snapshot.copy(strokes = snapshot.strokes + stroke.copy(creationOrder = nextCreationOrder++))
         pushHistory(before)
+    }
+
+    fun addTape(tape: InkTape) {
+        val before = snapshot
+        snapshot = snapshot.copy(tapes = snapshot.tapes + tape.copy(creationOrder = nextCreationOrder++))
+        pushHistory(before)
+        onCanvasInvalidated?.invoke()
+    }
+
+    fun toggleTapeAt(x: Float, y: Float, width: Float, height: Float, density: Float, zoom: Float): Boolean {
+        val index = snapshot.tapes.indexOfLast { tape ->
+            InkTapeGeometry.contains(tape, x, y, width, height, density, zoom, reachDp = 4f)
+        }
+        if (index < 0) return false
+        val before = snapshot
+        val tapes = snapshot.tapes.toMutableList()
+        tapes[index] = tapes[index].copy(peeled = !tapes[index].peeled)
+        snapshot = snapshot.copy(tapes = tapes)
+        pushHistory(before)
+        onCanvasInvalidated?.invoke()
+        return true
+    }
+
+    fun setAllTapesPeeled(peeled: Boolean) {
+        if (snapshot.tapes.none { it.peeled != peeled }) return
+        val before = snapshot
+        snapshot = snapshot.copy(tapes = snapshot.tapes.map { it.copy(peeled = peeled) })
+        pushHistory(before)
+        onCanvasInvalidated?.invoke()
     }
 
     private fun discardPendingStickyNote() {
@@ -1350,7 +1426,7 @@ class AnnotationEngineController(context: Context) {
 
     fun clearAllAnnotations() {
         val hasAny = snapshot.strokes.isNotEmpty() || snapshot.texts.isNotEmpty() ||
-            snapshot.images.isNotEmpty() || snapshot.blocks.isNotEmpty()
+            snapshot.images.isNotEmpty() || snapshot.blocks.isNotEmpty() || snapshot.tapes.isNotEmpty()
         if (!hasAny) {
             closeDialog()
             return
@@ -1380,6 +1456,10 @@ class AnnotationEngineController(context: Context) {
     private companion object {
         const val MAX_UNDO_STEPS = 60
         const val KEY_SELECTED_BRUSH_ID = "selected_brush_id"
+        const val KEY_TAPE_MODE = "tape_mode"
+        const val KEY_TAPE_PATTERN = "tape_pattern"
+        const val KEY_TAPE_WIDTH = "tape_width"
+        const val KEY_TAPE_COLOR = "tape_color"
         const val KEY_ERASER_MODE = "eraser_mode"
         const val KEY_ERASER_WIDTH = "eraser_width"
         const val KEY_ERASER_AUTO_DESELECT = "eraser_auto_deselect"

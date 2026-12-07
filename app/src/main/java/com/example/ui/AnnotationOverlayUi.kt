@@ -432,12 +432,18 @@ fun AnnotationToolDialogWindowContent(
                 isRulerActive = uiState.isRulerVisible,
                 isZoomModified = kotlin.math.abs(uiState.zoom - 1f) > 0.03f,
                 isFocusActive = uiState.isFocusMode,
+                isSpeedActive = uiState.activeTool == AnnotationTool.SPEED,
+                isTaperActive = uiState.activeTool == AnnotationTool.TAPER,
+                isTapeActive = uiState.activeTool == AnnotationTool.TAPE,
                 hasClipboard = uiState.hasClipboard,
                 onOpenText = { controller.openTextDialog(null) },
                 onOpenInsert = { controller.openDialog(AnnotationToolDialogType.INSERT) },
                 onOpenStickers = { controller.openDialog(AnnotationToolDialogType.STICKERS) },
                 onOpenTimer = { controller.openDialog(AnnotationToolDialogType.TIMER) },
                 onOpenCountdown = { controller.openDialog(AnnotationToolDialogType.COUNTDOWN) },
+                onOpenSpeed = { controller.openDialog(AnnotationToolDialogType.SPEED) },
+                onOpenTaper = { controller.openDialog(AnnotationToolDialogType.TAPER) },
+                onOpenTape = { controller.openDialog(AnnotationToolDialogType.TAPE) },
                 onOpenFill = { controller.openDialog(AnnotationToolDialogType.FILL) },
                 onToggleRuler = { controller.toggleRuler() },
                 onOpenZoom = { controller.openDialog(AnnotationToolDialogType.ZOOM) },
@@ -446,7 +452,8 @@ fun AnnotationToolDialogWindowContent(
                 onToggleFocus = { controller.toggleFocusMode() },
                 onPaste = { controller.pasteClipboard() },
                 onOpenClearAll = { controller.openDialog(AnnotationToolDialogType.CLEAR_ALL) },
-                maxWidth = maxWidth
+                maxWidth = maxWidth,
+                maxHeight = maxHeight
             )
             AnnotationToolDialogType.TIMER,
             AnnotationToolDialogType.COUNTDOWN -> TimeToolDialogCard(
@@ -456,6 +463,30 @@ fun AnnotationToolDialogWindowContent(
                 onBeginDrag = onBeginClockWidgetDrag,
                 onDragBy = onMoveClockWidgetDrag,
                 onFinishDrag = onFinishClockWidgetDrag,
+                maxWidth = maxWidth,
+                maxHeight = maxHeight
+            )
+            AnnotationToolDialogType.SPEED,
+            AnnotationToolDialogType.TAPER -> InkEffectDialogCard(
+                dialogType = dialog,
+                brush = uiState.selectedBrush,
+                onApply = { effect -> controller.applyBrushEffect(
+                    if (dialog == AnnotationToolDialogType.SPEED) AnnotationTool.SPEED else AnnotationTool.TAPER,
+                    effect
+                ) },
+                onDismiss = onDismiss,
+                maxWidth = maxWidth,
+                maxHeight = maxHeight
+            )
+            AnnotationToolDialogType.TAPE -> TapeConfigDialogCard(
+                style = uiState.tapeStyle,
+                onApply = { style ->
+                    controller.updateTapeStyle(style)
+                    controller.selectTool(AnnotationTool.TAPE)
+                },
+                onRevealAll = { controller.setAllTapesPeeled(true) },
+                onCoverAll = { controller.setAllTapesPeeled(false) },
+                onDismiss = onDismiss,
                 maxWidth = maxWidth,
                 maxHeight = maxHeight
             )
