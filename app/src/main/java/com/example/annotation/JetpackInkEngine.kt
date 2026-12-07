@@ -77,9 +77,15 @@ class JetpackInkEngine {
                 )
             } else if ((current(format) || format == V3_FORMAT) && style.name in naturalFamilies) {
                 naturalFamilies.getValue(style.name)
+            } else if (format == V2_FORMAT && style.name in expressiveFamilies) {
+                expressiveFamilies.getValue(style.name)
             } else when (style.name) {
                 "Fineliner", "Marker" -> StockBrushes.marker(StockBrushes.MarkerVersion.V1)
-                "Gel pen" -> StockBrushes.marker(StockBrushes.MarkerVersion.V1)
+                "Gel pen" -> if (current(format)) {
+                    StockBrushes.marker(StockBrushes.MarkerVersion.V1)
+                } else {
+                    StockBrushes.pressurePen(StockBrushes.PressurePenVersion.V1)
+                }
                 "Highlighter" -> StockBrushes.highlighter(version = StockBrushes.HighlighterVersion.V1)
                 else -> StockBrushes.pressurePen(StockBrushes.PressurePenVersion.V1)
             },
@@ -177,10 +183,10 @@ class JetpackInkEngine {
         val node = passNode as? RenderNode ?: RenderNode("Inkora live passes").also { passNode = it }
         val key = listOf(livePasses.size, width, height, zoom)
         if (key != passNodeKey || !node.hasDisplayList()) {
-            node.setPosition(-width * 2, -height * 2, width * 3, height * 3)
+            node.setPosition(-width * 8, -height * 8, width * 9, height * 9)
             val recording = node.beginRecording()
             try {
-                recording.translate(width * 2f, height * 2f)
+                recording.translate(width * 8f, height * 8f)
                 recording.scale(width / DOCUMENT_WIDTH, height / heightUnits)
                 transform.setScale(width / DOCUMENT_WIDTH * zoom, height / heightUnits * zoom)
                 for (pass in livePasses) drawPass(recording, pass, inkWidth)
@@ -478,6 +484,36 @@ class JetpackInkEngine {
                     inputModel = model,
                     developerComment = "Inkora v3 flexible brush with subtle fiber dabs"
                 )
+            )
+        }
+
+        private val expressiveFamilies: Map<String, BrushFamily> by lazy {
+            mapOf(
+                "Pen" to pressureFamily(0.20f, 1.80f),
+                "Pencil" to pressureFamily(0.15f, 1.45f, pencil = true),
+                "Fountain pen" to pressureFamily(0.15f, 2.10f),
+                "Brush pen" to pressureFamily(0.08f, 2.60f)
+            )
+        }
+
+        private fun pressureFamily(minWidth: Float, maxWidth: Float, pencil: Boolean = false): BrushFamily {
+            fun behavior(target: TargetNode.Target, low: Float, high: Float) = BrushBehavior(
+                listOf(
+                    TargetNode(
+                        target = target,
+                        targetModifierRangeStart = low,
+                        targetModifierRangeEnd = high,
+                        input = SourceNode(SourceNode.Source.NORMALIZED_PRESSURE, 0f, 1f)
+                    )
+                )
+            )
+            return BrushFamily(
+                tip = BrushTip(behaviors = buildList {
+                    add(behavior(TargetNode.Target.SIZE_MULTIPLIER, minWidth, maxWidth))
+                    if (pencil) add(behavior(TargetNode.Target.OPACITY_MULTIPLIER, 0.35f, 1f))
+                }),
+                inputModel = StockBrushes.pressurePen(StockBrushes.PressurePenVersion.V1).inputModel,
+                developerComment = "Folio v2: full-range filtered pressure to width; no extra activation threshold"
             )
         }
 

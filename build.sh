@@ -137,12 +137,12 @@ if [[ -n "$SDKMANAGER_BIN" ]]; then
   fi
 fi
 
-# 5. Resolve Gradle runner (system gradle -> ./gradlew -> auto-download matching wrapper distribution)
+# 5. Resolve Gradle runner (project wrapper -> system gradle -> auto-download matching distribution)
 GRADLE_CMD=""
-if command -v gradle >/dev/null 2>&1; then
-  GRADLE_CMD="$(command -v gradle)"
-elif [[ -x "$ROOT_DIR/gradlew" && -f "$ROOT_DIR/gradle/wrapper/gradle-wrapper.jar" ]]; then
+if [[ -x "$ROOT_DIR/gradlew" && -f "$ROOT_DIR/gradle/wrapper/gradle-wrapper.jar" ]]; then
   GRADLE_CMD="$ROOT_DIR/gradlew"
+elif command -v gradle >/dev/null 2>&1; then
+  GRADLE_CMD="$(command -v gradle)"
 else
   GRADLE_VERSION="9.3.1"
   if [[ -f "$ROOT_DIR/gradle/wrapper/gradle-wrapper.properties" ]]; then
@@ -197,7 +197,13 @@ export SNAPEDGE_KEY_ALIAS="$KEY_ALIAS_NAME"
 export SNAPEDGE_KEY_PASSWORD="$KEY_PASS"
 
 log "Building signed release APK (:app:assembleRelease)..."
-"$GRADLE_CMD" --no-daemon --no-configuration-cache --init-script "$INIT_SCRIPT" :app:assembleRelease
+"$GRADLE_CMD" \
+  --no-daemon \
+  --no-configuration-cache \
+  --max-workers="${GRADLE_MAX_WORKERS:-1}" \
+  -Dorg.gradle.jvmargs="${GRADLE_JVM_ARGS:--Xmx2g -Dfile.encoding=UTF-8}" \
+  --init-script "$INIT_SCRIPT" \
+  :app:assembleRelease
 
 # 7. Locate the single signed release APK and copy it to project root
 RELEASE_APK_DIR="$ROOT_DIR/app/build/outputs/apk/release"

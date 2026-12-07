@@ -34,6 +34,11 @@ class Ruler {
 
     fun across(x: Float, y: Float) = (x - cx) * -dy + (y - cy) * dx
     fun bodyContains(x: Float, y: Float) = abs(across(x, y)) <= thickness / 2f
+    fun snapSideAt(x: Float, y: Float, edgeTolerance: Float): Int? {
+        val offset = across(x, y)
+        if (abs(offset) > thickness / 2f + edgeTolerance.coerceAtLeast(0f)) return null
+        return if (offset >= 0f) 1 else -1
+    }
 
     fun projectToEdge(x: Float, y: Float, side: Int): PointF {
         val offset = across(x, y) - side * thickness / 2f
@@ -43,7 +48,7 @@ class Ruler {
     fun placeDefault(width: Int, height: Int, density: Float) {
         cx = width / 2f
         cy = height * 0.45f
-        thickness = 88f * density
+        thickness = 96f * density
         angle = 0f
         initialized = true
     }

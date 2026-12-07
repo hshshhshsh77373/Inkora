@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -42,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.annotation.BrushCatalog
 import com.example.annotation.BrushStyle
-import com.example.annotation.HARDCODED_INK_RGB
 import com.example.annotation.NaturalMediaRenderer
 import com.example.annotation.colorWithAlpha
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -67,7 +65,7 @@ import kotlin.math.roundToInt
  * Size stepper + slider, Opacity slider, Pressure Response slider, and collapsible brush-specific
  * Bristles & Paint Load / Texture & Grain / Nib Angle controls.
  *
- * Uses the single hardcoded ink RGB (no color palette here until the dedicated Color dialog is built).
+ * Brush presets preserve their opacity while inheriting the selected toolbar ink color.
  */
 @Composable
 fun BrushDialogCard(
@@ -185,6 +183,7 @@ fun BrushDialogCard(
                     BrushTypeTile(
                         typeName = typeName,
                         selected = selectedBrush.name == typeName,
+                        iconColor = selectedBrush.color,
                         onClick = { onSelectBrushType(typeName) },
                         modifier = Modifier.weight(1f)
                     )
@@ -198,6 +197,7 @@ fun BrushDialogCard(
                     BrushTypeTile(
                         typeName = typeName,
                         selected = selectedBrush.name == typeName,
+                        iconColor = selectedBrush.color,
                         onClick = { onSelectBrushType(typeName) },
                         modifier = Modifier.weight(1f)
                     )
@@ -311,7 +311,7 @@ fun BrushDialogCard(
                 value = opacityFraction,
                 valueRange = 0.1f..1f,
                 onValueChange = { frac ->
-                    onUpdateBrush { it.copy(color = colorWithAlpha(HARDCODED_INK_RGB, frac)) }
+                    onUpdateBrush { it.copy(color = colorWithAlpha(selectedBrush.color, frac)) }
                 }
             )
         }
@@ -426,8 +426,8 @@ fun BrushDialogCard(
                             Text(String.format(Locale.US, "%.1f×", selectedBrush.grain), style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = RetroGoldCream))
                         }
                         RetroPixelSlider(
-                            value = selectedBrush.grain.coerceIn(0.4f, 3f),
-                            valueRange = 0.4f..3f,
+                            value = selectedBrush.grain.coerceIn(0.4f, 4f),
+                            valueRange = 0.4f..4f,
                             onValueChange = { g -> onUpdateBrush { it.copy(grain = g) } }
                         )
                     }
@@ -438,9 +438,9 @@ fun BrushDialogCard(
                             Text("${selectedBrush.angle.roundToInt()}°", style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = RetroGoldCream))
                         }
                         RetroPixelSlider(
-                            value = selectedBrush.angle.coerceIn(-85f, 85f),
-                            valueRange = -85f..85f,
-                            onValueChange = { a -> onUpdateBrush { it.copy(angle = a.roundToInt().toFloat()) } }
+                            value = selectedBrush.angle.coerceIn(-90f, 90f),
+                            valueRange = -90f..90f,
+                            onValueChange = { a -> onUpdateBrush { it.copy(angle = a) } }
                         )
                     }
                 }
@@ -458,6 +458,7 @@ fun BrushDialogCard(
 private fun BrushTypeTile(
     typeName: String,
     selected: Boolean,
+    iconColor: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -484,10 +485,10 @@ private fun BrushTypeTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            PixelBrushNibIcon(
-                brushName = typeName,
-                selected = selected,
-                modifier = Modifier.size(18.dp)
+            FolioBrushGlyph(
+                name = typeName,
+                color = iconColor,
+                modifier = Modifier.size(width = 16.dp, height = 20.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -560,75 +561,6 @@ private fun BrushVariantCard(
                 ),
                 maxLines = 1
             )
-        }
-    }
-}
-
-@Composable
-private fun PixelBrushNibIcon(brushName: String, selected: Boolean, modifier: Modifier = Modifier) {
-    val outline = if (selected) RetroVoid else Color(0xFF140D04)
-    val gold = if (selected) Color(0xFFFFF1C7) else RetroGoldCream
-    val mid = if (selected) Color(0xFF5C3405) else RetroAmberBright
-    Canvas(modifier = modifier) {
-        val u = size.minDimension / 12f
-        when (brushName) {
-            "Pencil" -> {
-                val tip = Path().apply {
-                    moveTo(6f * u, 1f * u); lineTo(9f * u, 4f * u); lineTo(8f * u, 10f * u); lineTo(4f * u, 10f * u); lineTo(3f * u, 4f * u); close()
-                }
-                drawPath(tip, color = Color(0xFF9AC228))
-                drawRect(gold, topLeft = Offset(4f * u, 4f * u), size = Size(4f * u, 4.5f * u))
-                drawPath(tip, color = outline, style = Stroke(width = 1.1f * u))
-            }
-            "Marker", "Highlighter" -> {
-                val chisel = Path().apply {
-                    moveTo(4f * u, 2f * u); lineTo(9f * u, 1f * u); lineTo(9f * u, 6f * u); lineTo(3f * u, 6f * u); close()
-                }
-                drawPath(chisel, color = gold)
-                drawRect(mid, topLeft = Offset(2.5f * u, 6f * u), size = Size(7f * u, 4.5f * u))
-                drawPath(chisel, color = outline, style = Stroke(width = 1f * u))
-            }
-            "Fountain pen", "Calligraphy" -> {
-                val nib = Path().apply {
-                    moveTo(6f * u, 1f * u); lineTo(9.5f * u, 6f * u); lineTo(8f * u, 10.5f * u); lineTo(4f * u, 10.5f * u); lineTo(2.5f * u, 6f * u); close()
-                }
-                drawPath(nib, color = gold)
-                drawPath(nib, color = outline, style = Stroke(width = 1.1f * u))
-                drawLine(outline, Offset(6f * u, 1.5f * u), Offset(6f * u, 6.5f * u), strokeWidth = 1f * u)
-                drawCircle(outline, radius = 1f * u, center = Offset(6f * u, 6.8f * u))
-            }
-            "Brush pen", "Paint brush" -> {
-                val tuft = Path().apply {
-                    moveTo(6f * u, 1f * u); lineTo(8.8f * u, 5.5f * u); lineTo(7.5f * u, 7.5f * u); lineTo(4.5f * u, 7.5f * u); lineTo(3.2f * u, 5.5f * u); close()
-                }
-                drawPath(tuft, color = gold)
-                drawPath(tuft, color = outline, style = Stroke(width = 1f * u))
-                drawRect(mid, topLeft = Offset(4f * u, 7.5f * u), size = Size(4f * u, 3.2f * u))
-            }
-            "Fineliner", "Gel pen" -> {
-                drawLine(gold, Offset(6f * u, 1f * u), Offset(6f * u, 4f * u), strokeWidth = 1.4f * u)
-                drawRect(gold, topLeft = Offset(4.2f * u, 4f * u), size = Size(3.6f * u, 2.5f * u))
-                drawRect(mid, topLeft = Offset(3.5f * u, 6.5f * u), size = Size(5f * u, 4.2f * u))
-            }
-            "Spray" -> {
-                drawRect(gold, topLeft = Offset(4.5f * u, 1.5f * u), size = Size(3f * u, 2f * u))
-                drawRect(mid, topLeft = Offset(3f * u, 3.8f * u), size = Size(6f * u, 7f * u))
-                drawCircle(gold, 0.7f * u, Offset(9.5f * u, 2f * u))
-                drawCircle(gold, 0.6f * u, Offset(10.8f * u, 3.2f * u))
-            }
-            "Chalk" -> {
-                drawRect(gold, topLeft = Offset(3.5f * u, 1.8f * u), size = Size(5f * u, 8.6f * u))
-                drawRect(outline, topLeft = Offset(3.5f * u, 1.8f * u), size = Size(5f * u, 8.6f * u), style = Stroke(width = 1f * u))
-            }
-            else -> {
-                // Ballpoint Pen
-                val tip = Path().apply {
-                    moveTo(6f * u, 1.2f * u); lineTo(8.5f * u, 6f * u); lineTo(3.5f * u, 6f * u); close()
-                }
-                drawPath(tip, color = gold)
-                drawRect(mid, topLeft = Offset(3.2f * u, 6f * u), size = Size(5.6f * u, 4.5f * u))
-                drawPath(tip, color = outline, style = Stroke(width = 1f * u))
-            }
         }
     }
 }

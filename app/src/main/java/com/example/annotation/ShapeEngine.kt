@@ -262,12 +262,12 @@ object ShapeLibrary {
             ShapeKind.Delay, ShapeKind.Display, ShapeKind.Cylinder, ShapeKind.Circle, ShapeKind.SummingJunction, ShapeKind.OrJunction,
             ShapeKind.Merge, ShapeKind.Triangle
         ),
-        "Arrows" to listOf(
+        "Arrows & callouts" to listOf(
             ShapeKind.BlockRight, ShapeKind.BlockLeft, ShapeKind.BlockUp, ShapeKind.BlockDown, ShapeKind.BlockLeftRight, ShapeKind.BlockUpDown,
             ShapeKind.BlockFourWay, ShapeKind.Chevron, ShapeKind.HomePlate, ShapeKind.CalloutRect, ShapeKind.CalloutRounded, ShapeKind.CalloutOval,
             ShapeKind.Starburst
         ),
-        "3D & Math" to listOf(
+        "3D & math" to listOf(
             ShapeKind.Cube, ShapeKind.Cuboid, ShapeKind.Pyramid, ShapeKind.Cone, ShapeKind.Cylinder, ShapeKind.Sphere,
             ShapeKind.Hemisphere, ShapeKind.TriPrism, ShapeKind.Frustum, ShapeKind.Axes2D, ShapeKind.Axes3D, ShapeKind.DoubleArrow,
             ShapeKind.NumberGrid, ShapeKind.Angle, ShapeKind.RightAngle, ShapeKind.Brace, ShapeKind.Bracket, ShapeKind.Paren

@@ -24,7 +24,7 @@ val defaultBrushes = listOf(
 
 /**
  * Exact Folio BrushCatalog (all 12 brush types, 29 presets, width ranges, steps, pressure responsiveness, angle flags).
- * Uses the single hardcoded ink RGB while preserving each preset's authentic opacity/alpha.
+ * Preset alpha is retained while the active toolbar ink color supplies the rendered RGB.
  */
 object BrushCatalog {
     val brushTypeOrder: List<String> = listOf(

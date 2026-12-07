@@ -9,11 +9,21 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Single hardcoded ink RGB used across all brushes until the dedicated Color dialog is added.
- * Per-brush alpha (e.g. Highlighter translucency and the Opacity slider) is always preserved.
+ * Fallback ink RGB for preset defaults. The selected toolbar ink color replaces RGB at use time,
+ * while per-brush alpha (including Highlighter translucency) remains intact.
  */
 const val HARDCODED_INK_RGB: Int = 0x001E5BFF
 const val HARDCODED_INK_COLOR: Int = (0xFF shl 24) or HARDCODED_INK_RGB
+val DEFAULT_INK_COLOR_RECENTS = listOf(
+    0xFF141318.toInt(),
+    0xFF6D2944.toInt(),
+    0xFFFFC233.toInt(),
+    0xFFF04C91.toInt(),
+    0xFFF5F1E8.toInt(),
+    0xFF9B70F4.toInt(),
+    0xFF48D8D2.toInt(),
+    0xFF11C987.toInt()
+)
 
 fun applyHardcodedInkRgb(colorInt: Int): Int {
     val alpha = Color.alpha(colorInt)
@@ -37,6 +47,7 @@ enum class AnnotationTool {
 
 enum class AnnotationToolDialogType {
     MORE_TOOLS,
+    COLOR_PICKER,
     PEN_BRUSH,
     ERASER,
     LASER,
@@ -338,13 +349,30 @@ enum class EraserMode(val label: String) {
     Lasso("Lasso Eraser")
 }
 
+enum class LaserMode {
+    Line,
+    Dot,
+    Dashed
+}
+
 val LaserColors = listOf(0xFFFF2D2D, 0xFFFF7A00, 0xFF1EE61E, 0xFF1E5BFF, 0xFFB01EFF, 0xFFFF1E9E).map { it.toInt() }
 val LaserFadeSeconds = listOf(0.5f, 1f, 2f, 4f)
 const val LASER_FADE_OUT_MS = 350f
 
-class LaserMark(val colorInt: Int, val dot: Boolean) {
+class LaserMark(val colorInt: Int, val mode: LaserMode) {
     val points = mutableListOf<Offset>()
-    var liftedAt: Long? = null
+}
+
+internal fun laserAlphaForIdleTime(
+    idleMillis: Long,
+    idleDelayMillis: Long,
+    fadeDurationMillis: Long,
+    active: Boolean
+): Float {
+    if (active || idleMillis < idleDelayMillis) return 1f
+    if (fadeDurationMillis <= 0L) return 0f
+    return (1f - (idleMillis - idleDelayMillis).toFloat() / fadeDurationMillis)
+        .coerceIn(0f, 1f)
 }
 
 val StickyColors = listOf(

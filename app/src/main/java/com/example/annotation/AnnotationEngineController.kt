@@ -3,10 +3,14 @@ package com.example.annotation
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,23 +32,25 @@ data class AnnotationUiState(
     val editingTextId: String? = null,
     val editingBlockId: String? = null,
     // Eraser
-    val eraserMode: EraserMode = EraserMode.Pixel,
-    val eraserWidth: Float = 26f,
+    val eraserMode: EraserMode = EraserMode.Stroke,
+    val eraserWidth: Float = 22f,
     val eraserAutoDeselect: Boolean = false,
     // Laser
     val laserColor: Int = LaserColors.first(),
-    val laserDot: Boolean = false,
+    val laserMode: LaserMode = LaserMode.Line,
     val laserFadeSeconds: Float = 1f,
     // Shapes
     val shapeKind: ShapeKind = ShapeKind.Rectangle,
     val shapeLineStyle: ShapeLineStyle = ShapeLineStyle.Solid,
-    val shapeWidth: Float = 4f,
+    val shapeWidth: Float = 3f,
     val shapeFilled: Boolean = false,
     // Lasso
     val lassoKind: LassoKind = LassoKind.Freeform,
     val lassoAutoSwitch: Boolean = false,
     // Fill
     val fillOpacity: Float = 0.35f,
+    val inkColor: Int = HARDCODED_INK_COLOR,
+    val recentInkColors: List<Int> = DEFAULT_INK_COLOR_RECENTS,
     // View & Assist
     val isRulerVisible: Boolean = false,
     val isFocusMode: Boolean = false,
@@ -61,13 +67,15 @@ data class AnnotationUiState(
     val tiltCurveEnabled: Boolean = false,
     // Gestures & Pen Buttons
     val fingerDraws: Boolean = false,
-    val holdToSnapShape: Boolean = true,
+    val holdToSnapShape: Boolean = false,
     val penButtonSettings: PenButtonSettings = PenButtonSettings()
 ) {
     val selectedBrush: BrushStyle
-        get() = brushPresets.firstOrNull { it.presetId == selectedBrushId }
+        get() = (brushPresets.firstOrNull { it.presetId == selectedBrushId }
             ?: brushPresets.firstOrNull()
-            ?: BrushCatalog.default("Pen")
+            ?: BrushCatalog.default("Pen")).let { brush ->
+            brush.copy(color = (brush.color and -0x1000000) or (inkColor and 0x00FFFFFF))
+        }
 
     val hasSelection: Boolean
         get() = selectedStrokeIds.isNotEmpty() || selectedTextId != null || selectedBlockId != null || selectedImageId != null
@@ -92,6 +100,7 @@ class AnnotationEngineController(context: Context) {
     val ruler = Ruler()
 
     private var snapshot = AnnotationSnapshot()
+    private var pendingStickyNote: InkBlock? = null
     private val undoStack = ArrayDeque<AnnotationSnapshot>()
     private val redoStack = ArrayDeque<AnnotationSnapshot>()
 
@@ -115,7 +124,7 @@ class AnnotationEngineController(context: Context) {
             ?: loadedPresets.first().presetId
         val savedEraserMode = EraserMode.entries.firstOrNull {
             it.name == prefs.getString(KEY_ERASER_MODE, null)
-        } ?: EraserMode.Pixel
+        } ?: EraserMode.Stroke
         val savedShapeKind = ShapeKind.entries.firstOrNull {
             it.name == prefs.getString(KEY_SHAPE_KIND, null)
         } ?: ShapeKind.Rectangle
@@ -138,24 +147,36 @@ class AnnotationEngineController(context: Context) {
             prefs.getString(KEY_TILT_CURVE_PRESET, null),
             prefs.getString(KEY_TILT_CURVE_POINTS, null)
         ) ?: defaultTiltCurve
+        val savedLaserMode = prefs.getString(KEY_LASER_MODE, null)
+            ?.let { saved -> LaserMode.entries.firstOrNull { it.name == saved } }
+            ?: if (prefs.getBoolean(KEY_LASER_DOT, false)) LaserMode.Dot else LaserMode.Line
 
         _state = MutableStateFlow(
             AnnotationUiState(
                 brushPresets = loadedPresets,
                 selectedBrushId = savedBrushId,
                 eraserMode = savedEraserMode,
-                eraserWidth = prefs.getFloat(KEY_ERASER_WIDTH, 26f).coerceIn(6f, 96f),
+                eraserWidth = prefs.getFloat(KEY_ERASER_WIDTH, 22f).coerceIn(4f, 80f),
                 eraserAutoDeselect = prefs.getBoolean(KEY_ERASER_AUTO_DESELECT, false),
                 laserColor = prefs.getInt(KEY_LASER_COLOR, LaserColors.first()),
-                laserDot = prefs.getBoolean(KEY_LASER_DOT, false),
+                laserMode = savedLaserMode,
                 laserFadeSeconds = prefs.getFloat(KEY_LASER_FADE, 1f).coerceIn(0.5f, 4f),
                 shapeKind = savedShapeKind,
                 shapeLineStyle = savedLineStyle,
-                shapeWidth = prefs.getFloat(KEY_SHAPE_WIDTH, 4f).coerceIn(1f, 24f),
+                shapeWidth = prefs.getFloat(KEY_SHAPE_WIDTH, 3f).coerceIn(0.5f, 32f),
                 shapeFilled = prefs.getBoolean(KEY_SHAPE_FILLED, false),
                 lassoKind = savedLassoKind,
                 lassoAutoSwitch = prefs.getBoolean(KEY_LASSO_AUTO_SWITCH, false),
                 fillOpacity = prefs.getFloat(KEY_FILL_OPACITY, 0.35f).coerceIn(0.1f, 1f),
+                inkColor = prefs.getInt(KEY_INK_COLOR, HARDCODED_INK_COLOR) or (0xFF shl 24),
+                recentInkColors = prefs.getString(KEY_RECENT_INK_COLORS, null)
+                    ?.split(',')
+                    ?.mapNotNull { it.toIntOrNull() }
+                    ?.map { it or (0xFF shl 24) }
+                    ?.distinct()
+                    ?.take(8)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: DEFAULT_INK_COLOR_RECENTS,
                 pressureThreshold = prefs.getFloat(KEY_PRESSURE_THRESHOLD, 0.08f).coerceIn(0f, 0.35f),
                 pressureCurve = pressureCurve,
                 pressureCurveEnabled = prefs.getBoolean(KEY_PRESSURE_CURVE_ENABLED, true),
@@ -164,7 +185,7 @@ class AnnotationEngineController(context: Context) {
                 tiltCurve = tiltCurve,
                 tiltCurveEnabled = prefs.getBoolean(KEY_TILT_CURVE_ENABLED, false),
                 fingerDraws = prefs.getBoolean(KEY_FINGER_DRAWS, false),
-                holdToSnapShape = prefs.getBoolean(KEY_HOLD_TO_SNAP, true),
+                holdToSnapShape = prefs.getBoolean(KEY_HOLD_TO_SNAP, false),
                 penButtonSettings = PenButtonSettings.read(prefs)
             )
         )
@@ -175,7 +196,7 @@ class AnnotationEngineController(context: Context) {
         get() = snapshot
 
     val needsCanvasTouchWindow: Boolean
-        get() = _state.value.fingerDraws || _state.value.activeTool == AnnotationTool.PAN
+        get() = _state.value.fingerDraws || _state.value.activeTool == AnnotationTool.PAN || ruler.visible
 
     private fun pushHistory(before: AnnotationSnapshot) {
         undoStack.addLast(before)
@@ -209,6 +230,11 @@ class AnnotationEngineController(context: Context) {
     // -------------------------------------------------------------------------
 
     fun onToolbarToolTapped(tool: AnnotationTool, associatedDialog: AnnotationToolDialogType?) {
+        if (associatedDialog != AnnotationToolDialogType.STICKY_EDIT) discardPendingStickyNote()
+        if (associatedDialog == AnnotationToolDialogType.CLEAR_ALL) {
+            openDialog(AnnotationToolDialogType.CLEAR_ALL)
+            return
+        }
         val cur = _state.value
         if (cur.activeTool == tool) {
             if (associatedDialog != null) {
@@ -223,7 +249,9 @@ class AnnotationEngineController(context: Context) {
             _state.update {
                 it.copy(
                     activeTool = tool,
-                    openDialog = null,
+                    openDialog = associatedDialog.takeIf {
+                        tool == AnnotationTool.SHAPE || tool == AnnotationTool.LASER
+                    },
                     selectedStrokeIds = if (clearedSelection) emptySet() else it.selectedStrokeIds,
                     selectedTextId = if (clearedSelection) null else it.selectedTextId,
                     selectedBlockId = if (clearedSelection) null else it.selectedBlockId,
@@ -235,12 +263,17 @@ class AnnotationEngineController(context: Context) {
         }
     }
 
-    fun selectTool(tool: AnnotationTool, closeDialog: Boolean = true) {
+    fun selectTool(
+        tool: AnnotationTool,
+        closeDialog: Boolean = true,
+        preserveSelection: Boolean = false
+    ) {
         val cur = _state.value
+        if (closeDialog || cur.activeTool != tool) discardPendingStickyNote()
         if (cur.activeTool != tool && cur.activeTool != AnnotationTool.ERASER && cur.activeTool != AnnotationTool.PAN) {
             previousTool = cur.activeTool
         }
-        val clearedSelection = tool != AnnotationTool.LASSO
+        val clearedSelection = !preserveSelection && tool != AnnotationTool.LASSO
         _state.update {
             it.copy(
                 activeTool = tool,
@@ -261,19 +294,23 @@ class AnnotationEngineController(context: Context) {
     }
 
     fun openDialog(dialog: AnnotationToolDialogType?) {
+        if (dialog != AnnotationToolDialogType.STICKY_EDIT) discardPendingStickyNote()
         _state.update { it.copy(openDialog = dialog) }
     }
 
     fun toggleDialog(dialog: AnnotationToolDialogType) {
-        _state.update { it.copy(openDialog = if (it.openDialog == dialog) null else dialog) }
+        val nextDialog = if (_state.value.openDialog == dialog) null else dialog
+        if (nextDialog != AnnotationToolDialogType.STICKY_EDIT) discardPendingStickyNote()
+        _state.update { it.copy(openDialog = nextDialog) }
     }
 
     fun closeDialog() {
+        discardPendingStickyNote()
         _state.update { it.copy(openDialog = null, editingTextId = null, editingBlockId = null) }
     }
 
     // -------------------------------------------------------------------------
-    // Brush Catalog & Presets (Exact Folio semantics, hardcoded single ink RGB)
+    // Brush Catalog & Presets (preset opacity preserved with the active toolbar ink color)
     // -------------------------------------------------------------------------
 
     fun selectBrushType(typeName: String) {
@@ -381,7 +418,7 @@ class AnnotationEngineController(context: Context) {
     }
 
     fun setEraserWidth(width: Float) {
-        val clamped = width.coerceIn(6f, 96f)
+        val clamped = width.coerceIn(4f, 80f)
         prefs.edit().putFloat(KEY_ERASER_WIDTH, clamped).apply()
         _state.update { it.copy(eraserWidth = clamped) }
     }
@@ -396,9 +433,12 @@ class AnnotationEngineController(context: Context) {
         _state.update { it.copy(laserColor = color, activeTool = AnnotationTool.LASER) }
     }
 
-    fun setLaserDot(dot: Boolean) {
-        prefs.edit().putBoolean(KEY_LASER_DOT, dot).apply()
-        _state.update { it.copy(laserDot = dot, activeTool = AnnotationTool.LASER) }
+    fun setLaserMode(mode: LaserMode) {
+        prefs.edit()
+            .putString(KEY_LASER_MODE, mode.name)
+            .putBoolean(KEY_LASER_DOT, mode == LaserMode.Dot)
+            .apply()
+        _state.update { it.copy(laserMode = mode, activeTool = AnnotationTool.LASER) }
     }
 
     fun setLaserFadeSeconds(seconds: Float) {
@@ -418,7 +458,7 @@ class AnnotationEngineController(context: Context) {
     }
 
     fun setShapeWidth(width: Float) {
-        val clamped = width.coerceIn(1f, 24f)
+        val clamped = width.coerceIn(0.5f, 32f)
         prefs.edit().putFloat(KEY_SHAPE_WIDTH, clamped).apply()
         _state.update { it.copy(shapeWidth = clamped) }
     }
@@ -442,6 +482,26 @@ class AnnotationEngineController(context: Context) {
         val clamped = opacity.coerceIn(0.1f, 1f)
         prefs.edit().putFloat(KEY_FILL_OPACITY, clamped).apply()
         _state.update { it.copy(fillOpacity = clamped) }
+    }
+
+    fun setInkColor(color: Int) {
+        val opaqueColor = color or (0xFF shl 24)
+        val current = _state.value
+        val recentColors = (listOf(opaqueColor) + current.recentInkColors)
+            .distinct()
+            .take(8)
+        prefs.edit()
+            .putInt(KEY_INK_COLOR, opaqueColor)
+            .putString(KEY_RECENT_INK_COLORS, recentColors.joinToString(","))
+            .apply()
+        _state.update {
+            it.copy(
+                inkColor = opaqueColor,
+                recentInkColors = recentColors,
+                openDialog = null
+            )
+        }
+        onCanvasInvalidated?.invoke()
     }
 
     fun setPressureThreshold(threshold: Float) {
@@ -535,6 +595,20 @@ class AnnotationEngineController(context: Context) {
         onCanvasInvalidated?.invoke()
     }
 
+    fun zoomAround(scaleFactor: Float, focusX: Float, focusY: Float) {
+        if (!scaleFactor.isFinite() || scaleFactor <= 0f) return
+        _state.update { current ->
+            val nextZoom = (current.zoom * scaleFactor).coerceIn(0.5f, 5f)
+            val ratio = nextZoom / current.zoom
+            current.copy(
+                zoom = nextZoom,
+                panX = focusX - (focusX - current.panX) * ratio,
+                panY = focusY - (focusY - current.panY) * ratio
+            )
+        }
+        onCanvasInvalidated?.invoke()
+    }
+
     fun panBy(dx: Float, dy: Float) {
         _state.update { it.copy(panX = it.panX + dx, panY = it.panY + dy) }
         onCanvasInvalidated?.invoke()
@@ -561,6 +635,17 @@ class AnnotationEngineController(context: Context) {
         val before = snapshot
         snapshot = snapshot.copy(strokes = snapshot.strokes + stroke)
         pushHistory(before)
+    }
+
+    private fun discardPendingStickyNote() {
+        val pendingId = pendingStickyNote?.id ?: return
+        pendingStickyNote = null
+        _state.update {
+            it.copy(
+                selectedBlockId = if (it.selectedBlockId == pendingId) null else it.selectedBlockId,
+                editingBlockId = if (it.editingBlockId == pendingId) null else it.editingBlockId
+            )
+        }
     }
 
     fun replaceStrokesWithHistory(beforeSnapshot: AnnotationSnapshot, newStrokes: List<InkStroke>) {
@@ -591,7 +676,7 @@ class AnnotationEngineController(context: Context) {
         if (idx < 0) return false
         val before = snapshot
         val target = snapshot.strokes[idx]
-        val nextFillColor = colorWithAlpha(HARDCODED_INK_COLOR, _state.value.fillOpacity)
+        val nextFillColor = colorWithAlpha(_state.value.inkColor, _state.value.fillOpacity)
         val updated = if (target.filled) {
             target.copy(filled = false, fillColor = null)
         } else {
@@ -603,7 +688,12 @@ class AnnotationEngineController(context: Context) {
         return true
     }
 
+    fun stickyNoteForEditing(blockId: String): InkBlock? =
+        snapshot.blocks.firstOrNull { it.id == blockId }
+            ?: pendingStickyNote?.takeIf { it.id == blockId }
+
     fun addStickyNote(color: Int = StickyColors.first()): InkBlock {
+        discardPendingStickyNote()
         val count = snapshot.blocks.size
         val stagger = (count % 5) * 0.03f
         val block = newSticky(
@@ -611,9 +701,7 @@ class AnnotationEngineController(context: Context) {
             y = (0.26f + stagger).coerceIn(0.10f, 0.58f),
             color = color
         )
-        val before = snapshot
-        snapshot = snapshot.copy(blocks = snapshot.blocks + block)
-        pushHistory(before)
+        pendingStickyNote = block
         _state.update {
             it.copy(
                 selectedStrokeIds = emptySet(),
@@ -624,6 +712,7 @@ class AnnotationEngineController(context: Context) {
                 openDialog = AnnotationToolDialogType.STICKY_EDIT
             )
         }
+        onCanvasInvalidated?.invoke()
         return block
     }
 
@@ -639,6 +728,24 @@ class AnnotationEngineController(context: Context) {
     }
 
     fun updateStickyNote(blockId: String, text: String, fillColor: Int, textSize: Float) {
+        val pending = pendingStickyNote
+        if (pending?.id == blockId) {
+            if (text.isBlank()) {
+                closeDialog()
+                return
+            }
+            val before = snapshot
+            snapshot = snapshot.copy(
+                blocks = snapshot.blocks + pending.copy(
+                    text = text,
+                    fill = fillColor,
+                    textSize = textSize.coerceIn(11f, 32f)
+                )
+            )
+            pendingStickyNote = null
+            pushHistory(before)
+            return
+        }
         val idx = snapshot.blocks.indexOfFirst { it.id == blockId }
         if (idx < 0) return
         val before = snapshot
@@ -651,6 +758,10 @@ class AnnotationEngineController(context: Context) {
     }
 
     fun deleteStickyNote(blockId: String) {
+        if (pendingStickyNote?.id == blockId) {
+            closeDialog()
+            return
+        }
         if (snapshot.blocks.none { it.id == blockId }) return
         val before = snapshot
         snapshot = snapshot.copy(blocks = snapshot.blocks.filterNot { it.id == blockId })
@@ -701,7 +812,7 @@ class AnnotationEngineController(context: Context) {
                     italic = italic,
                     underline = underline,
                     alignment = alignment,
-                    color = HARDCODED_INK_COLOR
+                    color = _state.value.inkColor
                 )
                 val next = snapshot.texts.toMutableList().apply { set(idx, updated) }
                 snapshot = snapshot.copy(texts = next)
@@ -717,7 +828,7 @@ class AnnotationEngineController(context: Context) {
             x = (0.14f + stagger).coerceIn(0.08f, 0.55f),
             y = (0.30f + stagger).coerceIn(0.14f, 0.72f),
             size = size.coerceIn(12f, 64f),
-            color = HARDCODED_INK_COLOR,
+            color = _state.value.inkColor,
             font = font,
             bold = bold,
             italic = italic,
@@ -761,6 +872,7 @@ class AnnotationEngineController(context: Context) {
             x = (0.14f + stagger).coerceIn(0.08f, 0.35f),
             y = (0.24f + stagger).coerceIn(0.12f, 0.76f),
             size = 20f,
+            color = _state.value.inkColor,
             kind = "timestamp",
             boxWidth = 0.62f
         )
@@ -917,10 +1029,105 @@ class AnnotationEngineController(context: Context) {
         onCanvasInvalidated?.invoke()
     }
 
+    fun transformSelectionLive(
+        before: AnnotationSnapshot,
+        pivotX: Float,
+        pivotY: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        scaleX: Float,
+        scaleY: Float,
+        rotation: Float
+    ) {
+        val cur = _state.value
+        val safeScaleX = scaleX.coerceIn(0.05f, 20f)
+        val safeScaleY = scaleY.coerceIn(0.05f, 20f)
+        val pivotNormX = pivotX / viewportWidth
+        val pivotNormY = pivotY / viewportHeight
+        val angle = Math.toRadians(rotation.toDouble())
+        val cosine = cos(angle).toFloat()
+        val sine = sin(angle).toFloat()
+
+        fun transformPoint(x: Float, y: Float, rotate: Boolean = true): Offset {
+            val scaledX = (x - pivotNormX) * safeScaleX
+            val scaledY = (y - pivotNormY) * safeScaleY
+            return if (rotate) {
+                Offset(
+                    (pivotNormX + scaledX * cosine - scaledY * sine).coerceIn(0f, 1f),
+                    (pivotNormY + scaledX * sine + scaledY * cosine).coerceIn(0f, 1f)
+                )
+            } else {
+                Offset(
+                    (pivotNormX + scaledX).coerceIn(0f, 1f),
+                    (pivotNormY + scaledY).coerceIn(0f, 1f)
+                )
+            }
+        }
+
+        val strokes = before.strokes.map { stroke ->
+            if (stroke.id !in cur.selectedStrokeIds) stroke
+            else stroke.copy(points = stroke.points.map { point ->
+                val transformed = transformPoint(point.x, point.y)
+                point.copy(x = transformed.x, y = transformed.y)
+            })
+        }
+        val blocks = before.blocks.map { block ->
+            if (block.id != cur.selectedBlockId) block
+            else {
+                val width = (block.width * safeScaleX).coerceIn(0.02f, 0.98f)
+                val height = (block.height * safeScaleY).coerceIn(0.02f, 0.98f)
+                val topLeft = transformPoint(block.x, block.y, rotate = false)
+                block.copy(
+                    x = topLeft.x.coerceIn(0f, 1f - width),
+                    y = topLeft.y.coerceIn(0f, 1f - height),
+                    width = width,
+                    height = height
+                )
+            }
+        }
+        val texts = before.texts.map { text ->
+            if (text.id != cur.selectedTextId) text
+            else {
+                val position = transformPoint(text.x, text.y)
+                text.copy(
+                    x = position.x,
+                    y = position.y,
+                    size = (text.size * sqrt(safeScaleX * safeScaleY)).coerceIn(6f, 400f),
+                    boxWidth = (text.boxWidth * safeScaleX).coerceIn(0.05f, 1f),
+                    rotation = ((text.rotation + rotation) % 360f + 360f) % 360f
+                )
+            }
+        }
+        val images = before.images.map { image ->
+            if (image.id != cur.selectedImageId) image
+            else {
+                val centerX = image.x + image.width / 2f
+                val centerY = image.y + image.height / 2f
+                val center = transformPoint(centerX, centerY)
+                val width = (image.width * safeScaleX).coerceIn(0.02f, 0.98f)
+                val height = (image.height * safeScaleY).coerceIn(0.02f, 0.98f)
+                image.copy(
+                    x = (center.x - width / 2f).coerceIn(0f, 1f - width),
+                    y = (center.y - height / 2f).coerceIn(0f, 1f - height),
+                    width = width,
+                    height = height,
+                    rotation = ((image.rotation + rotation) % 360f + 360f) % 360f
+                )
+            }
+        }
+        snapshot = before.copy(strokes = strokes, blocks = blocks, texts = texts, images = images)
+        onCanvasInvalidated?.invoke()
+    }
+
     fun commitLiveTransform(beforeSnapshot: AnnotationSnapshot) {
         if (beforeSnapshot != snapshot) {
             pushHistory(beforeSnapshot)
         }
+    }
+
+    fun restoreLiveSnapshot(beforeSnapshot: AnnotationSnapshot) {
+        snapshot = beforeSnapshot
+        onCanvasInvalidated?.invoke()
     }
 
     fun transformSelection(scale: Float = 1f, rotation: Float = 0f, flipX: Boolean = false, flipY: Boolean = false) {
@@ -1108,6 +1315,7 @@ class AnnotationEngineController(context: Context) {
         const val KEY_ERASER_AUTO_DESELECT = "eraser_auto_deselect"
         const val KEY_LASER_COLOR = "laser_color"
         const val KEY_LASER_DOT = "laser_dot"
+        const val KEY_LASER_MODE = "laser_mode"
         const val KEY_LASER_FADE = "laser_fade"
         const val KEY_SHAPE_KIND = "shape_kind"
         const val KEY_SHAPE_LINE_STYLE = "shape_line_style"
@@ -1116,6 +1324,8 @@ class AnnotationEngineController(context: Context) {
         const val KEY_LASSO_KIND = "lasso_kind"
         const val KEY_LASSO_AUTO_SWITCH = "lasso_auto_switch"
         const val KEY_FILL_OPACITY = "fill_opacity"
+        const val KEY_INK_COLOR = "ink_color"
+        const val KEY_RECENT_INK_COLORS = "recent_ink_colors"
         const val KEY_PRESSURE_THRESHOLD = "pressure_threshold"
         const val KEY_PRESSURE_CURVE_PRESET = "pressure_curve_preset"
         const val KEY_PRESSURE_CURVE_POINTS = "pressure_curve_points"

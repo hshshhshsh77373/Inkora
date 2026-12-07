@@ -4,6 +4,9 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
@@ -48,6 +51,7 @@ import com.example.data.EdgeSide
 import com.example.stylus.ActiveStylusController
 import com.example.ui.AnnotationCanvasLayer
 import com.example.ui.AnnotationToolDialogWindowContent
+import com.example.ui.ActiveMoreToolShortcut
 import com.example.ui.FloatingAnnotationToolbarWindowContent
 import com.example.ui.FloatingEyeHiddenIcon
 import com.example.ui.NATURAL_HORIZONTAL_TOOLBAR_WIDTH_DP
@@ -76,6 +80,93 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private class ColorSamplingView(
+    context: Context,
+    private val source: Bitmap,
+    private val onPicked: (Int) -> Unit,
+    private val onCancelled: () -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30000000 }
+    private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 14f * density
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(3f * density, 0f, 1f * density, android.graphics.Color.BLACK)
+    }
+    private var sampleX = 0f
+    private var sampleY = 0f
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(overlayPaint.color)
+        if (width <= 0 || height <= 0) return
+        if (sampleX == 0f && sampleY == 0f) {
+            sampleX = width / 2f
+            sampleY = height / 2f
+        }
+        fillPaint.color = sampleAt(sampleX, sampleY)
+        canvas.drawCircle(sampleX, sampleY, 20f * density, fillPaint)
+        canvas.drawCircle(sampleX, sampleY, 23f * density, markerPaint)
+        canvas.drawLine(sampleX - 34f * density, sampleY, sampleX - 12f * density, sampleY, markerPaint)
+        canvas.drawLine(sampleX + 12f * density, sampleY, sampleX + 34f * density, sampleY, markerPaint)
+        canvas.drawLine(sampleX, sampleY - 34f * density, sampleX, sampleY - 12f * density, markerPaint)
+        canvas.drawLine(sampleX, sampleY + 12f * density, sampleX, sampleY + 34f * density, markerPaint)
+        canvas.drawText("Tap to sample color · Back to cancel", width / 2f, 42f * density, textPaint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                sampleX = event.x.coerceIn(0f, width.toFloat())
+                sampleY = event.y.coerceIn(0f, height.toFloat())
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                sampleX = event.x.coerceIn(0f, width.toFloat())
+                sampleY = event.y.coerceIn(0f, height.toFloat())
+                onPicked(sampleAt(sampleX, sampleY))
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                onCancelled()
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            onCancelled()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun sampleAt(x: Float, y: Float): Int {
+        if (source.width <= 0 || source.height <= 0 || width <= 0 || height <= 0) {
+            return android.graphics.Color.BLACK
+        }
+        val px = (x / width * source.width).toInt().coerceIn(0, source.width - 1)
+        val py = (y / height * source.height).toInt().coerceIn(0, source.height - 1)
+        return source.getPixel(px, py) or (0xFF shl 24)
+    }
+}
 
 enum class AnnotationSessionMode {
     INACTIVE,
@@ -208,7 +299,8 @@ class AnnotationOverlayPresenter(
     private val onMainOrbVisibilityChanged: (Boolean) -> Unit = {},
     private val onStylusInterceptionRequested: (Boolean) -> Unit = {},
     private val onSaveCaptureRequested: () -> Unit = {},
-    private val onPickImageRequested: () -> Unit = {}
+    private val onPickImageRequested: () -> Unit = {},
+    private val onPickScreenColorRequested: ((Int) -> Unit) -> Boolean = { false }
 ) {
     private enum class StylusTarget { NONE, CANVAS, TOOLBAR, TOOL_DIALOG, AUX_BAR, MAIN_ORB }
 
@@ -250,6 +342,12 @@ class AnnotationOverlayPresenter(
     private var toolDialogParams: WindowManager.LayoutParams? = null
     private var toolDialogOwner: OverlayLifecycleOwner? = null
     private var currentDialogType: AnnotationToolDialogType? = null
+    private var toolDialogImeBottomPx = 0
+    private var toolDialogBaseMaxHeightDp = 580f
+    private val toolDialogMaxHeightDpFlow = MutableStateFlow(580f)
+    private var colorSamplingView: ColorSamplingView? = null
+    private var colorSamplingBitmap: Bitmap? = null
+    private var colorSamplingResult: ((Int) -> Unit)? = null
 
     // Window 4: Draggable edge-snapping Eye-hidden floating icon
     private var eyeBubbleView: ComposeView? = null
@@ -365,6 +463,55 @@ class AnnotationOverlayPresenter(
         ) {
             openToolbar()
         }
+    }
+
+    fun beginScreenColorSampling(bitmap: Bitmap, onColorPicked: (Int) -> Unit) {
+        removeColorSamplingWindow()
+        val view = ColorSamplingView(
+            context = context,
+            source = bitmap,
+            onPicked = { color ->
+                val result = colorSamplingResult
+                removeColorSamplingWindow()
+                result?.invoke(color)
+            },
+            onCancelled = { removeColorSamplingWindow() }
+        )
+        val bounds = resolveScreenBounds()
+        val params = WindowManager.LayoutParams(
+            bounds.width,
+            bounds.height,
+            overlayWindowType,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        colorSamplingBitmap = bitmap
+        colorSamplingResult = onColorPicked
+        colorSamplingView = view
+        try {
+            windowManager.addView(view, params)
+            view.requestFocus()
+        } catch (error: Exception) {
+            removeColorSamplingWindow()
+            throw error
+        }
+    }
+
+    private fun removeColorSamplingWindow() {
+        colorSamplingView?.let { view ->
+            runCatching { windowManager.removeViewImmediate(view) }
+        }
+        colorSamplingView = null
+        colorSamplingResult = null
+        colorSamplingBitmap?.let { bitmap ->
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        colorSamplingBitmap = null
     }
 
     /**
@@ -501,6 +648,7 @@ class AnnotationOverlayPresenter(
         sessionMode = AnnotationSessionMode.INACTIVE
         stylusTemporarilyPaused = false
         isChromeHiddenForCaptureFlow.value = false
+        removeColorSamplingWindow()
         engineController.closeDialog()
         syncStylusInterception()
 
@@ -885,12 +1033,21 @@ class AnnotationOverlayPresenter(
                         onToolTap = { tool, dialog ->
                             engineController.onToolbarToolTapped(tool, dialog)
                         },
+                        onClearAllAnnotations = { engineController.clearAllAnnotations() },
                         onAddSticky = {
                             engineController.addStickyNote()
                         },
                         onSaveCapture = { onSaveCaptureRequested() },
                         onToggleMore = {
                             engineController.toggleDialog(AnnotationToolDialogType.MORE_TOOLS)
+                        },
+                        onDeactivateMoreTool = { tool ->
+                            when (tool) {
+                                ActiveMoreToolShortcut.FILL -> engineController.switchToPreviousTool()
+                                ActiveMoreToolShortcut.RULER -> engineController.toggleRuler()
+                                ActiveMoreToolShortcut.ZOOM -> engineController.resetZoom()
+                                ActiveMoreToolShortcut.FOCUS -> engineController.exitFocusMode()
+                            }
                         },
                         onUndo = { engineController.undo() },
                         onRedo = { engineController.redo() },
@@ -1314,7 +1471,9 @@ class AnnotationOverlayPresenter(
     // -------------------------------------------------------------------------
 
     private fun dialogNeedsKeyboardFocus(dialog: AnnotationToolDialogType?): Boolean =
-        dialog == AnnotationToolDialogType.TEXT || dialog == AnnotationToolDialogType.STICKY_EDIT
+        dialog == AnnotationToolDialogType.TEXT ||
+            dialog == AnnotationToolDialogType.STICKY_EDIT ||
+            dialog == AnnotationToolDialogType.COLOR_PICKER
 
     private fun syncToolDialogWindow(dialog: AnnotationToolDialogType?) {
         if (dialog == null) {
@@ -1336,11 +1495,13 @@ class AnnotationOverlayPresenter(
     private fun buildToolDialogFlags(focusable: Boolean): Int {
         return if (focusable) {
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         } else {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
@@ -1363,6 +1524,9 @@ class AnnotationOverlayPresenter(
             (((bounds.width / density) - 16f).coerceIn(280f, 360f)).dp
         }
         val adaptiveMaxHeightDp = ((bounds.height / density) * 0.72f).coerceIn(320f, 580f).dp
+        toolDialogBaseMaxHeightDp = adaptiveMaxHeightDp.value
+        toolDialogMaxHeightDpFlow.value = toolDialogBaseMaxHeightDp
+        toolDialogImeBottomPx = 0
         val needsKeyboard = dialogNeedsKeyboardFocus(initialDialog)
         val initialOffset = computeToolDialogOffset(adaptiveMaxWidthDp.value * density, 380f * density)
 
@@ -1394,15 +1558,17 @@ class AnnotationOverlayPresenter(
             setContent {
                 SnapEdgeTheme {
                     val uiState by engineController.state.collectAsState()
+                    val dialogMaxHeightDp by toolDialogMaxHeightDpFlow.collectAsState()
                     AnnotationToolDialogWindowContent(
                         uiState = uiState,
                         controller = engineController,
                         maxWidth = adaptiveMaxWidthDp,
-                        maxHeight = adaptiveMaxHeightDp,
+                        maxHeight = dialogMaxHeightDp.dp,
                         onPickImageRequested = {
                             engineController.closeDialog()
                             onPickImageRequested()
                         },
+                        onPickScreenColorRequested = onPickScreenColorRequested,
                         onDismiss = { engineController.closeDialog() },
                         onSizeChanged = { measured ->
                             if (measured.width > 0 && measured.height > 0 && measured != toolDialogSize) {
@@ -1426,6 +1592,15 @@ class AnnotationOverlayPresenter(
             onBackPressed = { engineController.closeDialog() }
         ).apply {
             isFocusableInTouchMode = true
+            setOnApplyWindowInsetsListener { _, insets ->
+                val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    insets.getInsets(WindowInsets.Type.ime()).bottom
+                } else {
+                    (insets.systemWindowInsetBottom - resolveScreenBounds().bottomInset).coerceAtLeast(0)
+                }
+                updateToolDialogImeBottom(imeBottom)
+                insets
+            }
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
@@ -1444,6 +1619,7 @@ class AnnotationOverlayPresenter(
         toolDialogContainer = container
         runCatching {
             windowManager.addView(container, params)
+            container.requestApplyInsets()
             if (needsKeyboard) {
                 container.requestFocus()
             }
@@ -1481,12 +1657,32 @@ class AnnotationOverlayPresenter(
         }
     }
 
+    private fun updateToolDialogImeBottom(imeBottomPx: Int) {
+        val nextImeBottom = imeBottomPx.coerceAtLeast(0)
+        if (toolDialogImeBottomPx == nextImeBottom) return
+        toolDialogImeBottomPx = nextImeBottom
+
+        val bounds = resolveScreenBounds()
+        val safeBottomInset = maxOf(bounds.bottomInset, nextImeBottom)
+        val availableHeightDp = (
+            (bounds.height - safeBottomInset - 2f * edgePadPx() - toolbarMinYPx()) / density
+            ).coerceAtLeast(160f)
+        toolDialogMaxHeightDpFlow.value = if (nextImeBottom > 0) {
+            minOf(toolDialogBaseMaxHeightDp, availableHeightDp)
+        } else {
+            toolDialogBaseMaxHeightDp
+        }
+        updateToolDialogWindowPosition()
+    }
+
     private fun computeToolDialogOffset(dialogW: Float, dialogH: Float): Offset {
         val bounds = resolveScreenBounds()
         val pad = edgePadPx()
         val gapPx = 8f * density
         val minY = toolbarMinYPx()
-        val maxBottomY = toolbarMaxBottomYPx(bounds)
+        val maxBottomY = (
+            bounds.height - maxOf(bounds.bottomInset, toolDialogImeBottomPx) - 4f * density
+            ).coerceAtLeast(minY + 60f * density)
         val tParams = toolbarParams
         val barX = tParams?.x?.toFloat() ?: pad
         val barY = tParams?.y?.toFloat() ?: minY
@@ -1518,6 +1714,8 @@ class AnnotationOverlayPresenter(
         toolDialogParams = null
         toolDialogOwner = null
         toolDialogSize = IntSize.Zero
+        toolDialogImeBottomPx = 0
+        toolDialogMaxHeightDpFlow.value = toolDialogBaseMaxHeightDp
         currentDialogType = null
     }
 

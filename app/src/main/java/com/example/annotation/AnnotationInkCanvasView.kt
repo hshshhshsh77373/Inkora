@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.abs
@@ -37,9 +38,12 @@ class AnnotationInkCanvasView(
         SHAPE,
         LASSO_SELECT,
         SELECTION_DRAG,
+        SELECTION_RESIZE,
+        SELECTION_ROTATE,
         PAN,
         RULER_MOVE,
-        RULER_ROTATE
+        RULER_ROTATE,
+        RULER_TRANSFORM
     }
 
     private val inkEngine = JetpackInkEngine()
@@ -47,6 +51,30 @@ class AnnotationInkCanvasView(
     private val handler = Handler(Looper.getMainLooper())
     private val density = context.resources.displayMetrics.density
     private val pxPerCm = context.resources.displayMetrics.xdpi / 2.54f
+    private var pinchZoomActive = false
+    private val scaleGestureDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                val canZoom = controller.state.value.activeTool == AnnotationTool.PAN &&
+                    gesture != ActiveGesture.RULER_MOVE &&
+                    gesture != ActiveGesture.RULER_ROTATE &&
+                    gesture != ActiveGesture.RULER_TRANSFORM
+                pinchZoomActive = canZoom
+                return canZoom
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (!pinchZoomActive) return false
+                controller.zoomAround(detector.scaleFactor, detector.focusX, detector.focusY)
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                pinchZoomActive = false
+            }
+        }
+    )
 
     private var gesture: ActiveGesture = ActiveGesture.NONE
     private var activeBrush: BrushStyle? = null
@@ -78,6 +106,11 @@ class AnnotationInkCanvasView(
     private var dragDownScreenY = 0f
     private var dragLastScreenX = 0f
     private var dragLastScreenY = 0f
+    private var selectionTransformHandle = -1
+    private var selectionTransformBounds = RectF()
+    private var selectionTransformStart = Offset.Zero
+    private var selectionTransformPivot = Offset.Zero
+    private var selectionTransformStartAngle = 0f
     private var tapCandidateBlockId: String? = null
     private var tapCandidateTextId: String? = null
 
@@ -85,10 +118,16 @@ class AnnotationInkCanvasView(
     private var rulerDragOffsetX = 0f
     private var rulerDragOffsetY = 0f
     private var rulerRotateHandleSide = 1f
+    private var rulerStartAngle = 0f
+    private var rulerStartFingerAngle = 0f
+    private var rulerStartCenter = Offset.Zero
+    private var rulerStartCentroid = Offset.Zero
+    private var rulerFingerInteraction = false
 
     // Laser marks
     private val laserMarks = mutableListOf<LaserMark>()
     private var activeLaserMark: LaserMark? = null
+    private var lastLaserActivityAt = 0L
 
     // Chrome hidden flag for clean screenshot capture (hides selection box, eraser cursor, ruler handles if needed)
     var isCaptureMode: Boolean = false
@@ -137,9 +176,47 @@ class AnnotationInkCanvasView(
         val isStylus = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
             event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
         if (!isStylus && !ui.fingerDraws && ui.activeTool != AnnotationTool.PAN) {
+            if (isRulerFingerInteraction(event)) {
+                return handleCanvasMotionEvent(event, fromGlobalStylus = false)
+            }
             return false
         }
         return handleCanvasMotionEvent(event, fromGlobalStylus = isStylus)
+    }
+
+    private fun isRulerFingerInteraction(event: MotionEvent): Boolean {
+        if (rulerFingerInteraction) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                rulerFingerInteraction = false
+            }
+            return true
+        }
+        if (!controller.ruler.visible || event.actionMasked != MotionEvent.ACTION_DOWN) return false
+        if (!controller.ruler.initialized) {
+            controller.ruler.placeDefault(width, height, density)
+        }
+        val x = event.x
+        val y = event.y
+        val tolerance = 22f * density
+        val onRuler = controller.ruler.hitButton(x, y, tolerance) != null ||
+            controller.ruler.hitHandle(x, y, controller.ruler.handleDistance(width, height), tolerance) != null ||
+            controller.ruler.bodyContains(x, y)
+        rulerFingerInteraction = onRuler
+        return onRuler
+    }
+
+    private fun rulerSnapSideAt(x: Float, y: Float): Int? {
+        if (!controller.ruler.visible) return null
+        if (!controller.ruler.initialized) {
+            controller.ruler.placeDefault(width, height, density)
+        }
+        return controller.ruler.snapSideAt(x, y, 24f * density)
+    }
+
+    private fun drawingNorm(x: Float, y: Float, ui: AnnotationUiState, w: Float, h: Float): Offset {
+        val side = rulerSnapSide?.takeIf { controller.ruler.visible }
+        val point = side?.let { controller.ruler.projectToEdge(x, y, it) }
+        return screenToNorm(point?.x ?: x, point?.y ?: y, ui, w, h)
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
@@ -182,11 +259,41 @@ class AnnotationInkCanvasView(
             }
         }
 
+        if (!fromGlobalStylus && ui.activeTool == AnnotationTool.PAN &&
+            gesture != ActiveGesture.RULER_MOVE &&
+            gesture != ActiveGesture.RULER_ROTATE &&
+            gesture != ActiveGesture.RULER_TRANSFORM
+        ) {
+            scaleGestureDetector.onTouchEvent(event)
+        }
+        if (pinchZoomActive) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                pinchZoomActive = false
+                gesture = ActiveGesture.NONE
+            }
+            return true
+        }
+
         val sx = event.x
         val sy = event.y
         val norm = screenToNorm(sx, sy, ui, w, h)
 
         when (action) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (gesture == ActiveGesture.RULER_MOVE && event.pointerCount == 2) {
+                    rulerStartAngle = controller.ruler.angle
+                    rulerStartCenter = Offset(controller.ruler.cx, controller.ruler.cy)
+                    rulerStartFingerAngle = RulerRenderer.angleBetween(
+                        event.getX(0), event.getY(0), event.getX(1), event.getY(1)
+                    )
+                    rulerStartCentroid = Offset(
+                        (event.getX(0) + event.getX(1)) / 2f,
+                        (event.getY(0) + event.getY(1)) / 2f
+                    )
+                    gesture = ActiveGesture.RULER_TRANSFORM
+                }
+                return true
+            }
             MotionEvent.ACTION_DOWN -> {
                 handler.removeCallbacks(holdSnapRunnable)
                 snappedToLine = false
@@ -200,33 +307,39 @@ class AnnotationInkCanvasView(
                     if (!controller.ruler.initialized) {
                         controller.ruler.placeDefault(width, height, density)
                     }
-                    val tol = 24f * density
-                    val hitBtn = controller.ruler.hitButton(sx, sy, tol)
-                    if (hitBtn != null) {
-                        when (hitBtn) {
-                            RulerButton.LockPosition -> controller.ruler.lockPosition = !controller.ruler.lockPosition
-                            RulerButton.LockAngle -> controller.ruler.lockAngle = !controller.ruler.lockAngle
+                    if (!fromGlobalStylus) {
+                        val tol = 22f * density
+                        val hitBtn = controller.ruler.hitButton(sx, sy, tol)
+                        if (hitBtn != null) {
+                            when (hitBtn) {
+                                RulerButton.LockPosition -> controller.ruler.lockPosition = !controller.ruler.lockPosition
+                                RulerButton.LockAngle -> controller.ruler.lockAngle = !controller.ruler.lockAngle
+                            }
+                            gesture = ActiveGesture.NONE
+                            postInvalidateOnAnimation()
+                            return true
                         }
-                        gesture = ActiveGesture.NONE
-                        postInvalidateOnAnimation()
-                        return true
-                    }
-                    val handleIdx = controller.ruler.hitHandle(
-                        sx,
-                        sy,
-                        controller.ruler.handleDistance(width, height),
-                        tol
-                    )
-                    if (handleIdx != null && !controller.ruler.lockAngle) {
-                        gesture = ActiveGesture.RULER_ROTATE
-                        rulerRotateHandleSide = if (handleIdx == 0) 1f else -1f
-                        return true
-                    }
-                    if (controller.ruler.bodyContains(sx, sy) && !controller.ruler.lockPosition) {
-                        gesture = ActiveGesture.RULER_MOVE
-                        rulerDragOffsetX = sx - controller.ruler.cx
-                        rulerDragOffsetY = sy - controller.ruler.cy
-                        return true
+                        val handleIdx = controller.ruler.hitHandle(
+                            sx,
+                            sy,
+                            controller.ruler.handleDistance(width, height),
+                            tol
+                        )
+                        if (handleIdx != null) {
+                            if (!controller.ruler.lockAngle) {
+                                gesture = ActiveGesture.RULER_ROTATE
+                                rulerRotateHandleSide = if (handleIdx == 0) 1f else -1f
+                            }
+                            return true
+                        }
+                        if (controller.ruler.bodyContains(sx, sy)) {
+                            if (!controller.ruler.lockPosition) {
+                                gesture = ActiveGesture.RULER_MOVE
+                                rulerDragOffsetX = sx - controller.ruler.cx
+                                rulerDragOffsetY = sy - controller.ruler.cy
+                            }
+                            return true
+                        }
                     }
                 }
 
@@ -240,6 +353,12 @@ class AnnotationInkCanvasView(
                     else -> ui.activeTool
                 }
 
+                if (effectiveTool in setOf(AnnotationTool.PEN, AnnotationTool.SHAPE, AnnotationTool.LASSO) &&
+                    ui.hasSelection && beginSelectionTransform(sx, sy, ui, w, h)
+                ) {
+                    return true
+                }
+
                 // 3. Dispatch by effective tool
                 when (effectiveTool) {
                     AnnotationTool.PAN -> {
@@ -249,7 +368,8 @@ class AnnotationInkCanvasView(
                     }
                     AnnotationTool.LASER -> {
                         gesture = ActiveGesture.LASER
-                        val mark = LaserMark(ui.laserColor, ui.laserDot).apply {
+                        recordLaserActivity(event.eventTime)
+                        val mark = LaserMark(ui.laserColor, ui.laserMode).apply {
                             points += Offset(sx, sy)
                         }
                         activeLaserMark = mark
@@ -277,9 +397,11 @@ class AnnotationInkCanvasView(
                         postInvalidateOnAnimation()
                     }
                     AnnotationTool.SHAPE -> {
+                        rulerSnapSide = rulerSnapSideAt(sx, sy)
+                        val start = drawingNorm(sx, sy, ui, w, h)
                         gesture = ActiveGesture.SHAPE
-                        shapeStartNorm = norm
-                        shapePreviewStroke = buildShapeStroke(norm, norm, ui, w, h)
+                        shapeStartNorm = start
+                        shapePreviewStroke = buildShapeStroke(start, start, ui, w, h)
                         postInvalidateOnAnimation()
                     }
                     AnnotationTool.LASSO -> {
@@ -328,20 +450,10 @@ class AnnotationInkCanvasView(
                     }
                     AnnotationTool.PEN -> {
                         // Quick check if tapping near ruler edge to snap stroke along straightedge
-                        var drawSx = sx
-                        var drawSy = sy
-                        if (controller.ruler.visible) {
-                            val across = controller.ruler.across(sx, sy)
-                            val half = controller.ruler.thickness / 2f
-                            val snapMargin = 28f * density
-                            if (abs(abs(across) - half) <= snapMargin) {
-                                val side = if (across >= 0f) 1 else -1
-                                rulerSnapSide = side
-                                val proj = controller.ruler.projectToEdge(sx, sy, side)
-                                drawSx = proj.x
-                                drawSy = proj.y
-                            }
-                        }
+                        rulerSnapSide = rulerSnapSideAt(sx, sy)
+                        val projected = rulerSnapSide?.let { controller.ruler.projectToEdge(sx, sy, it) }
+                        val drawSx = projected?.x ?: sx
+                        val drawSy = projected?.y ?: sy
                         val drawNorm = screenToNorm(drawSx, drawSy, ui, w, h)
                         val brush = ui.selectedBrush
                         activeBrush = brush
@@ -368,8 +480,8 @@ class AnnotationInkCanvasView(
             MotionEvent.ACTION_MOVE -> {
                 when (gesture) {
                     ActiveGesture.RULER_MOVE -> {
-                        controller.ruler.cx = (sx - rulerDragOffsetX).coerceIn(0f, w)
-                        controller.ruler.cy = (sy - rulerDragOffsetY).coerceIn(0f, h)
+                        controller.ruler.cx = sx - rulerDragOffsetX
+                        controller.ruler.cy = sy - rulerDragOffsetY
                         postInvalidateOnAnimation()
                     }
                     ActiveGesture.RULER_ROTATE -> {
@@ -378,14 +490,34 @@ class AnnotationInkCanvasView(
                         controller.ruler.angle = Ruler.snapToAxes(rawAngle)
                         postInvalidateOnAnimation()
                     }
+                    ActiveGesture.RULER_TRANSFORM -> {
+                        if (event.pointerCount >= 2) {
+                            if (!controller.ruler.lockAngle) {
+                                val fingerAngle = RulerRenderer.angleBetween(
+                                    event.getX(0), event.getY(0), event.getX(1), event.getY(1)
+                                )
+                                controller.ruler.angle = Ruler.snapToAxes(
+                                    rulerStartAngle + fingerAngle - rulerStartFingerAngle
+                                )
+                            }
+                            if (!controller.ruler.lockPosition) {
+                                val centroidX = (event.getX(0) + event.getX(1)) / 2f
+                                val centroidY = (event.getY(0) + event.getY(1)) / 2f
+                                controller.ruler.cx = rulerStartCenter.x + centroidX - rulerStartCentroid.x
+                                controller.ruler.cy = rulerStartCenter.y + centroidY - rulerStartCentroid.y
+                            }
+                            postInvalidateOnAnimation()
+                        }
+                    }
                     ActiveGesture.PAN -> {
                         controller.panBy(sx - dragLastScreenX, sy - dragLastScreenY)
                         dragLastScreenX = sx
                         dragLastScreenY = sy
                     }
                     ActiveGesture.LASER -> {
+                        recordLaserActivity(event.eventTime)
                         activeLaserMark?.let { mark ->
-                            if (mark.dot) {
+                            if (mark.mode == LaserMode.Dot) {
                                 mark.points.clear()
                                 mark.points += Offset(sx, sy)
                             } else {
@@ -412,7 +544,7 @@ class AnnotationInkCanvasView(
                     }
                     ActiveGesture.SHAPE -> {
                         val start = shapeStartNorm ?: norm
-                        shapePreviewStroke = buildShapeStroke(start, norm, ui, w, h)
+                        shapePreviewStroke = buildShapeStroke(start, drawingNorm(sx, sy, ui, w, h), ui, w, h)
                         postInvalidateOnAnimation()
                     }
                     ActiveGesture.LASSO_SELECT -> {
@@ -435,6 +567,65 @@ class AnnotationInkCanvasView(
                         dragLastScreenY = sy
                         controller.translateSelectionLive(dxNorm, dyNorm)
                     }
+                    ActiveGesture.SELECTION_RESIZE -> {
+                        val point = Offset(norm.x * w, norm.y * h)
+                        val dx = selectionTransformStart.x - selectionTransformPivot.x
+                        val dy = selectionTransformStart.y - selectionTransformPivot.y
+                        val sx0 = point.x - selectionTransformPivot.x
+                        val sy0 = point.y - selectionTransformPivot.y
+                        val scaleX: Float
+                        val scaleY: Float
+                        when (selectionTransformHandle) {
+                            in 0..3 -> {
+                                val denominator = dx * dx + dy * dy
+                                val factor = ((sx0 * dx + sy0 * dy) / denominator.coerceAtLeast(1f)).coerceIn(0.05f, 20f)
+                                scaleX = factor
+                                scaleY = factor
+                            }
+                            4, 5 -> {
+                                scaleX = (sx0 / dx).coerceIn(0.05f, 20f)
+                                scaleY = 1f
+                            }
+                            else -> {
+                                scaleX = 1f
+                                scaleY = (sy0 / dy).coerceIn(0.05f, 20f)
+                            }
+                        }
+                        dragBeforeSnapshot?.let { before ->
+                            controller.transformSelectionLive(
+                                before,
+                                selectionTransformPivot.x,
+                                selectionTransformPivot.y,
+                                w,
+                                h,
+                                scaleX,
+                                scaleY,
+                                0f
+                            )
+                        }
+                    }
+                    ActiveGesture.SELECTION_ROTATE -> {
+                        val point = Offset(norm.x * w, norm.y * h)
+                        val angle = Math.toDegrees(
+                            kotlin.math.atan2(
+                                (point.y - selectionTransformPivot.y).toDouble(),
+                                (point.x - selectionTransformPivot.x).toDouble()
+                            )
+                        ).toFloat()
+                        val rotation = angle - selectionTransformStartAngle
+                        dragBeforeSnapshot?.let { before ->
+                            controller.transformSelectionLive(
+                                before,
+                                selectionTransformPivot.x,
+                                selectionTransformPivot.y,
+                                w,
+                                h,
+                                1f,
+                                1f,
+                                rotation
+                            )
+                        }
+                    }
                     ActiveGesture.PEN -> {
                         val brush = activeBrush ?: return true
                         // Process historical high-frequency stylus samples for ultra-smooth 120Hz+ curves!
@@ -444,12 +635,30 @@ class AnnotationInkCanvasView(
                             val hy = event.getHistoricalY(i)
                             val hTime = event.getHistoricalEventTime(i)
                             val hPress = event.getHistoricalPressure(i)
-                            appendPenSample(hx, hy, hTime, hPress, event, brush, ui, w, h)
+                            val hTilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, i)
+                            appendPenSample(hx, hy, hTime, hPress, hTilt, event, brush, ui, w, h)
                         }
-                        appendPenSample(sx, sy, event.eventTime, event.pressure, event, brush, ui, w, h)
+                        appendPenSample(
+                            sx, sy, event.eventTime, event.pressure,
+                            event.getAxisValue(MotionEvent.AXIS_TILT), event, brush, ui, w, h
+                        )
                         postInvalidateOnAnimation()
                     }
                     ActiveGesture.NONE -> Unit
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (gesture == ActiveGesture.RULER_TRANSFORM && event.pointerCount == 2) {
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    rulerDragOffsetX = controller.ruler.cx - event.getX(remaining)
+                    rulerDragOffsetY = controller.ruler.cy - event.getY(remaining)
+                    gesture = ActiveGesture.RULER_MOVE
+                } else if (gesture == ActiveGesture.PAN && event.pointerCount > 1) {
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    dragLastScreenX = event.getX(remaining)
+                    dragLastScreenY = event.getY(remaining)
                 }
                 return true
             }
@@ -485,8 +694,12 @@ class AnnotationInkCanvasView(
                     }
                     ActiveGesture.ERASER_SWEEP -> {
                         val before = eraseBeforeSnapshot
-                        if (!cancelled && before != null) {
-                            controller.applyEraseSnapshot(before, controller.currentSnapshot)
+                        if (before != null) {
+                            if (cancelled) {
+                                controller.restoreLiveSnapshot(before)
+                            } else {
+                                controller.applyEraseSnapshot(before, controller.currentSnapshot)
+                            }
                         }
                         eraseBeforeSnapshot = null
                         eraseLastNorm = null
@@ -515,7 +728,7 @@ class AnnotationInkCanvasView(
                         }
                     }
                     ActiveGesture.LASER -> {
-                        activeLaserMark?.liftedAt = SystemClock.uptimeMillis()
+                        recordLaserActivity(event.eventTime)
                         activeLaserMark = null
                         postInvalidateOnAnimation()
                     }
@@ -523,9 +736,11 @@ class AnnotationInkCanvasView(
                         val preview = shapePreviewStroke
                         if (!cancelled && preview != null && preview.points.size >= 2) {
                             controller.addStroke(preview)
+                            controller.setSelection(strokeIds = setOf(preview.id))
                         }
                         shapeStartNorm = null
                         shapePreviewStroke = null
+                        rulerSnapSide = null
                     }
                     ActiveGesture.LASSO_SELECT -> {
                         if (!cancelled && lassoPoints.size >= 3) {
@@ -541,17 +756,17 @@ class AnnotationInkCanvasView(
                             val hitImage = snap.images.lastOrNull {
                                 InkGeometry.contains(Offset(it.x + it.width / 2f, it.y + it.height / 2f), poly)
                             }?.id
+                            val selectedAnything = hitStrokes.isNotEmpty() ||
+                                hitBlock != null || hitText != null || hitImage != null
                             controller.setSelection(
                                 strokeIds = hitStrokes,
                                 textId = if (hitStrokes.isEmpty() && hitBlock == null) hitText else null,
                                 blockId = if (hitStrokes.isEmpty()) hitBlock else null,
                                 imageId = if (hitStrokes.isEmpty() && hitBlock == null && hitText == null) hitImage else null
                             )
-                            if (hitStrokes.isEmpty() && hitBlock == null && hitText == null && hitImage == null && ui.lassoAutoSwitch) {
-                                controller.selectTool(AnnotationTool.PEN)
+                            if (selectedAnything && ui.lassoAutoSwitch) {
+                                controller.selectTool(AnnotationTool.PEN, preserveSelection = true)
                             }
-                        } else if (!cancelled && ui.lassoAutoSwitch) {
-                            controller.selectTool(AnnotationTool.PEN)
                         }
                         lassoPoints.clear()
                     }
@@ -559,19 +774,34 @@ class AnnotationInkCanvasView(
                         val movedPx = hypot(sx - dragDownScreenX, sy - dragDownScreenY)
                         val before = dragBeforeSnapshot
                         if (!cancelled && movedPx < 8f * density) {
+                            before?.let(controller::restoreLiveSnapshot)
                             // Tapping a sticky note or text opens its editor immediately!
                             tapCandidateBlockId?.let { controller.openStickyEditor(it) }
                                 ?: tapCandidateTextId?.let { controller.openTextDialog(it) }
                         } else if (!cancelled && before != null) {
                             controller.commitLiveTransform(before)
+                        } else if (cancelled && before != null) {
+                            controller.restoreLiveSnapshot(before)
                         }
                         dragBeforeSnapshot = null
                         tapCandidateBlockId = null
                         tapCandidateTextId = null
                     }
+                    ActiveGesture.SELECTION_RESIZE,
+                    ActiveGesture.SELECTION_ROTATE -> {
+                        val before = dragBeforeSnapshot
+                        if (!cancelled && before != null) {
+                            controller.commitLiveTransform(before)
+                        } else if (cancelled && before != null) {
+                            controller.restoreLiveSnapshot(before)
+                        }
+                        dragBeforeSnapshot = null
+                        selectionTransformHandle = -1
+                    }
                     ActiveGesture.PAN,
                     ActiveGesture.RULER_MOVE,
                     ActiveGesture.RULER_ROTATE,
+                    ActiveGesture.RULER_TRANSFORM,
                     ActiveGesture.NONE -> Unit
                 }
                 gesture = ActiveGesture.NONE
@@ -587,6 +817,7 @@ class AnnotationInkCanvasView(
         rawSy: Float,
         sampleMs: Long,
         rawPressure: Float,
+        rawTilt: Float,
         event: MotionEvent,
         brush: BrushStyle,
         ui: AnnotationUiState,
@@ -601,12 +832,16 @@ class AnnotationInkCanvasView(
             drawSy = proj.y
         }
         val dist = hypot(drawSx - lastSampleX, drawSy - lastSampleY)
-        if (dist < 1.2f && !snappedToLine) return
 
         val dtMs = (sampleMs - lastSampleMs).coerceAtLeast(1L)
-        val velocityPxPerMs = dist / dtMs
         val drawNorm = screenToNorm(drawSx, drawSy, ui, w, h)
-        val pressure = computeEffectivePressure(event, brush, ui, velocityPxPerMs, rawPressure)
+        val previousNorm = screenToNorm(lastSampleX, lastSampleY, ui, w, h)
+        val documentDist = hypot(
+            (drawNorm.x - previousNorm.x) * w,
+            (drawNorm.y - previousNorm.y) * w
+        )
+        val velocityPxPerMs = documentDist / dtMs
+        val pressure = computeEffectivePressure(event, brush, ui, velocityPxPerMs, rawPressure, rawTilt)
         val elapsed = (sampleMs - activeStrokeStartMs).coerceAtLeast(0L)
         val pt = InkPoint(drawNorm.x, drawNorm.y, pressure, elapsed)
 
@@ -650,27 +885,30 @@ class AnnotationInkCanvasView(
         brush: BrushStyle,
         ui: AnnotationUiState,
         velocityPxPerMs: Float,
-        rawPressureOverride: Float = event.pressure
+        rawPressureOverride: Float = event.pressure,
+        rawTiltOverride: Float = event.getAxisValue(MotionEvent.AXIS_TILT)
     ): Float {
-        if (!BrushCatalog.pressureResponsive(brush.name)) return 0.75f
         val isStylus = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
-        val raw = if (isStylus) rawPressureOverride.coerceIn(0f, 1f) else 0.58f
+        val raw = if (isStylus) rawPressureOverride.coerceIn(0f, 1f) else 1f
         var p = penPressure(raw, ui.pressureThreshold, if (ui.pressureCurveEnabled) ui.pressureCurve else null)
         if (ui.velocityCurveEnabled) {
-            val vNorm = (velocityPxPerMs / 2.2f).coerceIn(0f, 1f)
+            val vNorm = (velocityPxPerMs / 1.5f).coerceIn(0f, 1f)
             p *= curveScale(vNorm, ui.velocityCurve)
         }
         if (ui.tiltCurveEnabled && isStylus) {
-            val tiltRad = event.getAxisValue(MotionEvent.AXIS_TILT)
-            val tiltNorm = (tiltRad / (Math.PI.toFloat() / 2f)).coerceIn(0f, 1f)
+            val tiltNorm = (rawTiltOverride / (Math.PI.toFloat() / 2f)).coerceIn(0f, 1f)
             p *= curveScale(tiltNorm, ui.tiltCurve)
         }
-        return brush.mapPressure(p.coerceIn(0.02f, 1f))
+        return brush.mapPressure(p.coerceIn(0f, 1f))
+    }
+
+    private fun recordLaserActivity(eventTime: Long) {
+        lastLaserActivityAt = maxOf(lastLaserActivityAt, eventTime)
     }
 
     private fun performEraseStep(fromNorm: Offset, toNorm: Offset, ui: AnnotationUiState, w: Float, h: Float) {
         val snap = controller.currentSnapshot
-        val radiusPx = (ui.eraserWidth * w / 600f).coerceAtLeast(8f)
+        val radiusPx = ui.eraserWidth * w / 1200f
         val whole = ui.eraserMode == EraserMode.Stroke
         val nextStrokes = InkGeometry.erase(snap.strokes, fromNorm, toNorm, radiusPx, w, h, whole)
         if (nextStrokes !== snap.strokes) {
@@ -687,11 +925,11 @@ class AnnotationInkCanvasView(
         return InkStroke(
             brush = "Shape",
             width = ui.shapeWidth,
-            color = HARDCODED_INK_COLOR,
+            color = ui.inkColor,
             points = pts,
             engine = "shape-v1",
             filled = shouldFill,
-            fillColor = if (shouldFill) colorWithAlpha(HARDCODED_INK_COLOR, ui.fillOpacity) else null,
+            fillColor = if (shouldFill) colorWithAlpha(ui.inkColor, ui.fillOpacity) else null,
             lineStyle = ui.shapeLineStyle.name.lowercase()
         )
     }
@@ -766,7 +1004,7 @@ class AnnotationInkCanvasView(
 
         // 3. Screen-space Eraser ring cursor
         if (!isCaptureMode && eraseCursorVisible) {
-            val r = ((ui.eraserWidth * w / 600f) * ui.zoom).coerceAtLeast(8f)
+            val r = ui.eraserWidth * w / 1200f * ui.zoom
             overlayPaint.reset()
             overlayPaint.isAntiAlias = true
             overlayPaint.style = Paint.Style.STROKE
@@ -781,31 +1019,23 @@ class AnnotationInkCanvasView(
         // 4. Screen-space Laser marks with smooth time-based fade
         if (laserMarks.isNotEmpty()) {
             val now = SystemClock.uptimeMillis()
-            val holdMs = (ui.laserFadeSeconds * 1000f).toLong()
+            val idleDelayMs = (ui.laserFadeSeconds * 1000f).toLong()
+            val idleMs = (now - lastLaserActivityAt).coerceAtLeast(0L)
+            val laserIsActive = activeLaserMark != null
             var anyAlive = false
             val iter = laserMarks.iterator()
             while (iter.hasNext()) {
                 val mark = iter.next()
-                val lifted = mark.liftedAt
-                val alpha = if (lifted == null) {
+                val alpha = laserAlphaForIdleTime(
+                    idleMillis = idleMs,
+                    idleDelayMillis = idleDelayMs,
+                    fadeDurationMillis = LASER_FADE_OUT_MS.toLong(),
+                    active = laserIsActive
+                )
+                if (alpha > 0f) {
                     anyAlive = true
-                    1f
                 } else {
-                    val elapsed = now - lifted
-                    when {
-                        elapsed < holdMs -> {
-                            anyAlive = true
-                            1f
-                        }
-                        elapsed < holdMs + LASER_FADE_OUT_MS.toLong() -> {
-                            anyAlive = true
-                            1f - (elapsed - holdMs) / LASER_FADE_OUT_MS
-                        }
-                        else -> {
-                            iter.remove()
-                            0f
-                        }
-                    }
+                    iter.remove()
                 }
                 if (alpha > 0f) {
                     AnnotationRenderer.drawLaserMark(canvas, mark, alpha, density)
@@ -836,33 +1066,177 @@ class AnnotationInkCanvasView(
     }
 
     private fun drawSelectionBox(canvas: Canvas, rect: RectF) {
-        val pad = 8f * density
-        selectionRect.set(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad)
+        val ui = controller.state.value
+        selectionRect.set(selectionFrameRect(rect, ui.zoom))
         overlayPaint.reset()
         overlayPaint.isAntiAlias = true
         overlayPaint.style = Paint.Style.STROKE
-        overlayPaint.strokeWidth = 2.2f * density
+        overlayPaint.strokeWidth = 1.6f * density / ui.zoom
         overlayPaint.color = 0xFFF8B830.toInt()
-        overlayPaint.pathEffect = DashPathEffect(floatArrayOf(7f * density, 4f * density), 0f)
         canvas.drawRect(selectionRect, overlayPaint)
-        overlayPaint.pathEffect = null
 
-        val cornerR = 4.5f * density
+        val handleScale = density / ui.zoom
+        val cornerSize = 6f * handleScale
         val corners = listOf(
-            selectionRect.left to selectionRect.top,
-            selectionRect.right to selectionRect.top,
-            selectionRect.left to selectionRect.bottom,
-            selectionRect.right to selectionRect.bottom
+            Offset(selectionRect.left, selectionRect.top),
+            Offset(selectionRect.right, selectionRect.top),
+            Offset(selectionRect.right, selectionRect.bottom),
+            Offset(selectionRect.left, selectionRect.bottom)
         )
-        corners.forEach { (cx, cy) ->
+        corners.forEach { point ->
             overlayPaint.style = Paint.Style.FILL
             overlayPaint.color = 0xFF1A1206.toInt()
-            canvas.drawCircle(cx, cy, cornerR, overlayPaint)
+            canvas.drawRect(
+                point.x - cornerSize,
+                point.y - cornerSize,
+                point.x + cornerSize,
+                point.y + cornerSize,
+                overlayPaint
+            )
             overlayPaint.style = Paint.Style.STROKE
             overlayPaint.strokeWidth = 1.6f * density
             overlayPaint.color = 0xFFF7E4A6.toInt()
-            canvas.drawCircle(cx, cy, cornerR, overlayPaint)
+            canvas.drawRect(
+                point.x - cornerSize,
+                point.y - cornerSize,
+                point.x + cornerSize,
+                point.y + cornerSize,
+                overlayPaint
+            )
         }
+        val sideBarLong = 18f * handleScale
+        val sideBarShort = 6f * handleScale
+        listOf(Offset(selectionRect.centerX(), selectionRect.top), Offset(selectionRect.centerX(), selectionRect.bottom)).forEach { point ->
+            val handle = RectF(
+                point.x - sideBarLong / 2f,
+                point.y - sideBarShort / 2f,
+                point.x + sideBarLong / 2f,
+                point.y + sideBarShort / 2f
+            )
+            drawSelectionHandle(canvas, handle, sideBarShort / 2f, handleScale)
+        }
+        listOf(Offset(selectionRect.left, selectionRect.centerY()), Offset(selectionRect.right, selectionRect.centerY())).forEach { point ->
+            val handle = RectF(
+                point.x - sideBarShort / 2f,
+                point.y - sideBarLong / 2f,
+                point.x + sideBarShort / 2f,
+                point.y + sideBarLong / 2f
+            )
+            drawSelectionHandle(canvas, handle, sideBarShort / 2f, handleScale)
+        }
+
+        if (controller.state.value.selectedBlockId == null) {
+            val knobRadius = 11f * handleScale
+            val knobY = selectionRect.top - 40f * handleScale
+            overlayPaint.style = Paint.Style.STROKE
+            overlayPaint.strokeWidth = 1.6f * handleScale
+            overlayPaint.color = 0xFFF8B830.toInt()
+            canvas.drawLine(selectionRect.centerX(), selectionRect.top, selectionRect.centerX(), knobY + knobRadius, overlayPaint)
+            overlayPaint.style = Paint.Style.FILL
+            overlayPaint.color = 0xFF1A1206.toInt()
+            canvas.drawCircle(selectionRect.centerX(), knobY, knobRadius, overlayPaint)
+            overlayPaint.style = Paint.Style.STROKE
+            overlayPaint.color = 0xFFF7E4A6.toInt()
+            canvas.drawCircle(selectionRect.centerX(), knobY, knobRadius, overlayPaint)
+            drawRotateGlyph(canvas, selectionRect.centerX(), knobY, handleScale)
+        }
+    }
+
+    private fun drawSelectionHandle(canvas: Canvas, bounds: RectF, radius: Float, scale: Float) {
+        overlayPaint.style = Paint.Style.FILL
+        overlayPaint.color = 0xFF1A1206.toInt()
+        canvas.drawRoundRect(bounds, radius, radius, overlayPaint)
+        overlayPaint.style = Paint.Style.STROKE
+        overlayPaint.strokeWidth = 1.6f * scale
+        overlayPaint.color = 0xFFF7E4A6.toInt()
+        canvas.drawRoundRect(bounds, radius, radius, overlayPaint)
+    }
+
+    private fun drawRotateGlyph(canvas: Canvas, cx: Float, cy: Float, scale: Float) {
+        overlayPath.rewind()
+        overlayPath.moveTo(cx - 4f * scale, cy + 2f * scale)
+        overlayPath.cubicTo(cx - 5f * scale, cy - 4f * scale, cx + 3f * scale, cy - 6f * scale, cx + 4f * scale, cy - scale)
+        overlayPath.moveTo(cx + 4f * scale, cy - scale)
+        overlayPath.lineTo(cx + 1f * scale, cy - 2f * scale)
+        overlayPath.moveTo(cx + 4f * scale, cy - scale)
+        overlayPath.lineTo(cx + 5f * scale, cy - 4f * scale)
+        overlayPath.moveTo(cx + 4f * scale, cy + 2f * scale)
+        overlayPath.cubicTo(cx + 3f * scale, cy + 6f * scale, cx - 3f * scale, cy + 5f * scale, cx - 4f * scale, cy + 2f * scale)
+        overlayPaint.style = Paint.Style.STROKE
+        overlayPaint.strokeWidth = 1.5f * scale
+        overlayPaint.strokeCap = Paint.Cap.ROUND
+        overlayPaint.strokeJoin = Paint.Join.ROUND
+        overlayPaint.color = 0xFFF7E4A6.toInt()
+        canvas.drawPath(overlayPath, overlayPaint)
+        overlayPaint.strokeCap = Paint.Cap.BUTT
+        overlayPaint.strokeJoin = Paint.Join.MITER
+    }
+
+    private fun selectionFrameRect(rect: RectF, zoom: Float): RectF {
+        val pad = 8f * density / zoom
+        return RectF(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad)
+    }
+
+    private fun beginSelectionTransform(sx: Float, sy: Float, ui: AnnotationUiState, w: Float, h: Float): Boolean {
+        val bounds = computeSelectionBoundsPx(ui, w, h) ?: return false
+        val frame = selectionFrameRect(bounds, ui.zoom)
+        val point = Offset((sx - ui.panX) / ui.zoom, (sy - ui.panY) / ui.zoom)
+        val handleReach = 18f * density / ui.zoom
+        val handles = listOf(
+            Offset(frame.left, frame.top),
+            Offset(frame.right, frame.top),
+            Offset(frame.right, frame.bottom),
+            Offset(frame.left, frame.bottom),
+            Offset(frame.left, frame.centerY()),
+            Offset(frame.right, frame.centerY()),
+            Offset(frame.centerX(), frame.top),
+            Offset(frame.centerX(), frame.bottom)
+        )
+        val pivots = listOf(
+            handles[2], handles[3], handles[0], handles[1],
+            handles[5], handles[4], handles[7], handles[6]
+        )
+        val rotatePoint = Offset(frame.centerX(), frame.top - 40f * density / ui.zoom)
+        if (ui.selectedBlockId == null &&
+            hypot(point.x - rotatePoint.x, point.y - rotatePoint.y) <= handleReach
+        ) {
+            selectionTransformPivot = Offset(bounds.centerX(), bounds.centerY())
+            selectionTransformStart = point
+            selectionTransformStartAngle = Math.toDegrees(
+                kotlin.math.atan2(
+                    (point.y - selectionTransformPivot.y).toDouble(),
+                    (point.x - selectionTransformPivot.x).toDouble()
+                )
+            ).toFloat()
+            dragBeforeSnapshot = controller.currentSnapshot
+            gesture = ActiveGesture.SELECTION_ROTATE
+            return true
+        }
+
+        val selectedHandle = handles.indices
+            .filter { hypot(point.x - handles[it].x, point.y - handles[it].y) <= handleReach }
+            .minByOrNull { hypot(point.x - handles[it].x, point.y - handles[it].y) }
+        if (selectedHandle != null) {
+            selectionTransformHandle = selectedHandle
+            selectionTransformBounds.set(bounds)
+            selectionTransformPivot = pivots[selectedHandle]
+            selectionTransformStart = point
+            dragBeforeSnapshot = controller.currentSnapshot
+            gesture = ActiveGesture.SELECTION_RESIZE
+            return true
+        }
+
+        val moveBounds = RectF(frame).apply { inset(-8f * density / ui.zoom, -8f * density / ui.zoom) }
+        if (!moveBounds.contains(point.x, point.y)) return false
+        dragDownScreenX = sx
+        dragDownScreenY = sy
+        dragLastScreenX = sx
+        dragLastScreenY = sy
+        dragBeforeSnapshot = controller.currentSnapshot
+        tapCandidateBlockId = ui.selectedBlockId
+        tapCandidateTextId = ui.selectedTextId
+        gesture = ActiveGesture.SELECTION_DRAG
+        return true
     }
 
     private fun screenToNorm(sx: Float, sy: Float, ui: AnnotationUiState, w: Float, h: Float): Offset {

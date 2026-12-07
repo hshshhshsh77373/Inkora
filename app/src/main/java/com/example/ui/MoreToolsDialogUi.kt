@@ -64,7 +64,7 @@ import com.example.ui.theme.RetroVoid
 
 /**
  * Pixel-identical "More Tools" connected dialog opened from the floating annotation toolbar's MORE button.
- * Currently all 13 tool tiles show crisp press animations only without triggering actions.
+ * Calculator and Settings are intentionally inert; the other tiles invoke their supplied tool actions.
  */
 @Composable
 fun MoreToolsDialogCard(

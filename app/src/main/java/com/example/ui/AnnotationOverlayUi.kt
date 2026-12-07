@@ -16,8 +16,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -89,6 +91,7 @@ import com.example.annotation.AnnotationEngineController
 import com.example.annotation.AnnotationTool
 import com.example.annotation.AnnotationToolDialogType
 import com.example.annotation.AnnotationUiState
+import com.example.annotation.LaserMode
 import com.example.stylus.ActiveStylusState
 import com.example.stylus.StylusPhase
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -105,6 +108,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class ToolbarDockEdge { NONE, LEFT, RIGHT }
+
+enum class ActiveMoreToolShortcut { FILL, RULER, ZOOM, FOCUS }
 
 data class SavedToolbarState(
     val xPx: Float,
@@ -255,9 +260,11 @@ fun FloatingAnnotationToolbarWindowContent(
     maxWidth: Dp,
     maxHeight: Dp,
     onToolTap: (AnnotationTool, AnnotationToolDialogType?) -> Unit,
+    onClearAllAnnotations: () -> Unit,
     onAddSticky: () -> Unit,
     onSaveCapture: () -> Unit,
     onToggleMore: () -> Unit,
+    onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onToggleStylusPointerOverlay: () -> Unit,
@@ -328,9 +335,11 @@ fun FloatingAnnotationToolbarWindowContent(
         maxWidth = maxWidth,
         maxHeight = maxHeight,
         onToolTap = onToolTap,
+        onClearAllAnnotations = onClearAllAnnotations,
         onAddSticky = onAddSticky,
         onSaveCapture = onSaveCapture,
         onToggleMore = onToggleMore,
+        onDeactivateMoreTool = onDeactivateMoreTool,
         onUndo = onUndo,
         onRedo = onRedo,
         onToggleStylusPointerOverlay = onToggleStylusPointerOverlay,
@@ -363,6 +372,7 @@ fun AnnotationToolDialogWindowContent(
     maxWidth: Dp,
     maxHeight: Dp,
     onPickImageRequested: () -> Unit,
+    onPickScreenColorRequested: ((Int) -> Unit) -> Boolean,
     onDismiss: () -> Unit,
     onSizeChanged: (IntSize) -> Unit
 ) {
@@ -380,6 +390,17 @@ fun AnnotationToolDialogWindowContent(
         modifier = Modifier.onSizeChanged(onSizeChanged)
     ) {
         when (dialog) {
+            AnnotationToolDialogType.COLOR_PICKER -> InkColorDialogCard(
+                initialColor = uiState.inkColor,
+                recentColors = uiState.recentInkColors,
+                onApply = { controller.setInkColor(it) },
+                onDismiss = onDismiss,
+                onPickScreenColor = {
+                    onPickScreenColorRequested { controller.setInkColor(it) }
+                },
+                maxWidth = maxWidth,
+                maxHeight = maxHeight
+            )
             AnnotationToolDialogType.MORE_TOOLS -> MoreToolsDialogCard(
                 onDismiss = onDismiss,
                 isFillActive = uiState.activeTool == AnnotationTool.FILL,
@@ -428,10 +449,11 @@ fun AnnotationToolDialogWindowContent(
             )
             AnnotationToolDialogType.LASER -> LaserDialogCard(
                 color = uiState.laserColor,
-                dotMode = uiState.laserDot,
+                activeColor = uiState.inkColor,
+                mode = uiState.laserMode,
                 fadeSeconds = uiState.laserFadeSeconds,
                 onColorChange = { controller.setLaserColor(it) },
-                onDotModeChange = { controller.setLaserDot(it) },
+                onModeChange = { controller.setLaserMode(it) },
                 onFadeChange = { controller.setLaserFadeSeconds(it) },
                 onTurnOffLaser = { controller.selectTool(AnnotationTool.PEN) },
                 onDismiss = onDismiss,
@@ -480,7 +502,7 @@ fun AnnotationToolDialogWindowContent(
             }
             AnnotationToolDialogType.STICKY_EDIT -> {
                 val block = uiState.editingBlockId?.let { id ->
-                    controller.currentSnapshot.blocks.firstOrNull { it.id == id }
+                    controller.stickyNoteForEditing(id)
                 }
                 if (block != null) {
                     StickyEditDialogCard(
@@ -577,9 +599,11 @@ private fun FloatingAnnotationToolbar(
     maxWidth: Dp,
     maxHeight: Dp,
     onToolTap: (AnnotationTool, AnnotationToolDialogType?) -> Unit,
+    onClearAllAnnotations: () -> Unit,
     onAddSticky: () -> Unit,
     onSaveCapture: () -> Unit,
     onToggleMore: () -> Unit,
+    onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onToggleStylusPointerOverlay: () -> Unit,
@@ -750,9 +774,11 @@ private fun FloatingAnnotationToolbar(
                         uiState = uiState,
                         isVertical = false,
                         onToolTap = onToolTap,
+                        onClearAllAnnotations = onClearAllAnnotations,
                         onAddSticky = onAddSticky,
                         onSaveCapture = onSaveCapture,
                         onToggleMore = onToggleMore,
+                        onDeactivateMoreTool = onDeactivateMoreTool,
                         onUndo = onUndo,
                         onRedo = onRedo,
                         onEyeHideAnnotations = onEyeHideAnnotations,
@@ -815,9 +841,11 @@ private fun FloatingAnnotationToolbar(
                         uiState = uiState,
                         isVertical = true,
                         onToolTap = onToolTap,
+                        onClearAllAnnotations = onClearAllAnnotations,
                         onAddSticky = onAddSticky,
                         onSaveCapture = onSaveCapture,
                         onToggleMore = onToggleMore,
+                        onDeactivateMoreTool = onDeactivateMoreTool,
                         onUndo = onUndo,
                         onRedo = onRedo,
                         onEyeHideAnnotations = onEyeHideAnnotations,
@@ -842,9 +870,11 @@ private fun ToolbarToolsItems(
     uiState: AnnotationUiState,
     isVertical: Boolean,
     onToolTap: (AnnotationTool, AnnotationToolDialogType?) -> Unit,
+    onClearAllAnnotations: () -> Unit,
     onAddSticky: () -> Unit,
     onSaveCapture: () -> Unit,
     onToggleMore: () -> Unit,
+    onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onEyeHideAnnotations: () -> Unit,
@@ -852,8 +882,8 @@ private fun ToolbarToolsItems(
 ) {
     // 1..5: Primary drawing tools with REAL active-tool indication + dropdown dialog when tapped again
     ToolbarSelectableToolTile(
-        label = "PEN",
-        testTag = "toolbar_btn_pen",
+        label = "BRUSH",
+        testTag = "toolbar_btn_brush",
         isActive = uiState.activeTool == AnnotationTool.PEN,
         isDialogOpen = uiState.openDialog == AnnotationToolDialogType.PEN_BRUSH,
         onClick = { onToolTap(AnnotationTool.PEN, AnnotationToolDialogType.PEN_BRUSH) },
@@ -865,6 +895,7 @@ private fun ToolbarToolsItems(
         isActive = uiState.activeTool == AnnotationTool.ERASER,
         isDialogOpen = uiState.openDialog == AnnotationToolDialogType.ERASER,
         onClick = { onToolTap(AnnotationTool.ERASER, AnnotationToolDialogType.ERASER) },
+        onDoubleClick = onClearAllAnnotations,
         icon = { PixelEraseIcon(modifier = Modifier.size(21.dp)) }
     )
     ToolbarSelectableToolTile(
@@ -901,7 +932,31 @@ private fun ToolbarToolsItems(
         icon = { PixelStickyIcon(modifier = Modifier.size(21.dp)) }
     )
 
-    // 7. SAVE (clean screenshot with all annotations, without toolbar chrome)
+    // 7. COLOR (opens the shared ink color picker)
+    ToolbarStandardTile(
+        label = "COLOR",
+        testTag = "toolbar_btn_color",
+        isHighlighted = uiState.openDialog == AnnotationToolDialogType.COLOR_PICKER,
+        onClick = { onToolTap(uiState.activeTool, AnnotationToolDialogType.COLOR_PICKER) },
+        icon = {
+            Box(contentAlignment = Alignment.BottomEnd) {
+                PixelColorIcon(modifier = Modifier.size(21.dp))
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(Color(uiState.inkColor), CircleShape)
+                        .drawBehind {
+                            drawCircle(
+                                color = RetroGoldCream,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                )
+            }
+        }
+    )
+
+    // 8. SAVE (clean screenshot with all annotations, without toolbar chrome)
     ToolbarStandardTile(
         label = "SAVE",
         testTag = "toolbar_btn_save",
@@ -909,21 +964,54 @@ private fun ToolbarToolsItems(
         icon = { PixelSaveIcon(modifier = Modifier.size(21.dp)) }
     )
 
-    // 8. COLOR (intentionally press animation only until Color dialog is requested later)
-    ToolbarStandardTile(
-        label = "COLOR",
-        testTag = "toolbar_btn_color",
-        icon = { PixelColorIcon(modifier = Modifier.size(21.dp)) }
+    val activeMoreTools = listOfNotNull(
+        ActiveMoreToolShortcut.FILL.takeIf { uiState.activeTool == AnnotationTool.FILL },
+        ActiveMoreToolShortcut.RULER.takeIf { uiState.isRulerVisible },
+        ActiveMoreToolShortcut.ZOOM.takeIf {
+            uiState.activeTool == AnnotationTool.PAN || kotlin.math.abs(uiState.zoom - 1f) > 0.03f
+        },
+        ActiveMoreToolShortcut.FOCUS.takeIf { uiState.isFocusMode }
     )
-
-    // 9. MORE (toggles connected More Tools dialog; glows when Fill/Ruler/Pan/Focus or More dialog active)
-    ToolbarStandardTile(
-        label = "MORE",
-        testTag = "toolbar_btn_more",
-        isHighlighted = uiState.isMoreToolsHighlight,
-        onClick = onToggleMore,
-        icon = { PixelMoreIcon(modifier = Modifier.size(21.dp)) }
-    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        if (activeMoreTools.isNotEmpty()) {
+            if (isVertical) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    activeMoreTools.forEach { tool ->
+                        ActiveMoreToolShortcutButton(
+                            tool = tool,
+                            onClick = { onDeactivateMoreTool(tool) }
+                        )
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    activeMoreTools.forEach { tool ->
+                        ActiveMoreToolShortcutButton(
+                            tool = tool,
+                            onClick = { onDeactivateMoreTool(tool) }
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(3.dp)
+                    .background(RetroGoldCream)
+            )
+        }
+        // 9. MORE (toggles connected More Tools dialog; glows when a More tool or dialog is active)
+        ToolbarStandardTile(
+            label = "MORE",
+            testTag = "toolbar_btn_more",
+            isHighlighted = uiState.isMoreToolsHighlight,
+            onClick = onToggleMore,
+            icon = { PixelMoreIcon(modifier = Modifier.size(21.dp)) }
+        )
+    }
 
     // Thin crisp cream-gold divider
     if (!isVertical) {
@@ -974,18 +1062,64 @@ private fun ToolbarToolsItems(
     )
 }
 
+@Composable
+private fun ActiveMoreToolShortcutButton(
+    tool: ActiveMoreToolShortcut,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val label = when (tool) {
+        ActiveMoreToolShortcut.FILL -> "Fill"
+        ActiveMoreToolShortcut.RULER -> "Ruler"
+        ActiveMoreToolShortcut.ZOOM -> "Zoom / Pan"
+        ActiveMoreToolShortcut.FOCUS -> "Focus"
+    }
+
+    PixelSurfaceBox(
+        modifier = Modifier
+            .size(24.dp)
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .testTag("toolbar_active_more_${tool.name.lowercase()}_off")
+            .semantics { contentDescription = "Turn off $label" },
+        fillTop = Color(0xFF68450F),
+        fillBottom = Color(0xFF342207),
+        borderTopColor = RetroGoldCream,
+        borderBottomColor = Color(0xFF8C5D1C),
+        borderWidth = 1.dp,
+        stepSize = 1.dp,
+        cornerSteps = 1,
+        bottomLipColor = Color(0xFF8C5D1C)
+    ) {
+        when (tool) {
+            ActiveMoreToolShortcut.FILL -> PixelMtFillIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.RULER -> PixelMtRulerIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.ZOOM -> PixelMtZoomIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.FOCUS -> PixelMtFocusIcon(Modifier.size(16.dp))
+        }
+    }
+}
+
 /**
  * Real active-state toolbar tile for primary drawing tools (PEN, ERASE, LASER, SHAPES, LASSO).
  * Only the currently selected tool shows the glowing golden-amber active fill, recessed bottom
  * label bar, and dropdown caret indicating tapping again opens its settings dialog.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ToolbarSelectableToolTile(
     label: String,
     testTag: String,
     isActive: Boolean,
     isDialogOpen: Boolean,
     onClick: () -> Unit,
+    onDoubleClick: (() -> Unit)? = null,
     icon: @Composable () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1062,15 +1196,17 @@ private fun ToolbarSelectableToolTile(
                 scaleY = s
                 translationY = pressOffsetY * density
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
-                role = Role.Button
-            ) {
-                tapAnimKey += 1
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
+                role = Role.Button,
+                onClick = {
+                    tapAnimKey += 1
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+                onDoubleClick = onDoubleClick
+            )
             .testTag(testTag)
             .semantics { contentDescription = label },
         fillTop = fillTop,

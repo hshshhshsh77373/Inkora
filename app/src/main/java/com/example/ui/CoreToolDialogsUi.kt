@@ -29,12 +29,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +47,7 @@ import com.example.annotation.AnnotationTool
 import com.example.annotation.EraserMode
 import com.example.annotation.LaserColors
 import com.example.annotation.LaserFadeSeconds
+import com.example.annotation.LaserMode
 import com.example.annotation.LassoKind
 import com.example.annotation.ShapeGeometry
 import com.example.annotation.ShapeKind
@@ -101,13 +103,43 @@ fun EraserDialogCard(
                         EraserMode.Stroke -> "Stroke"
                         EraserMode.Lasso -> "Lasso"
                     }
-                    RetroSelectableChip(
-                        label = shortLabel,
-                        selected = mode == entry,
-                        onClick = { onModeChange(entry) },
-                        testTag = "eraser_mode_${entry.name.lowercase()}",
-                        modifier = Modifier.weight(1f)
-                    )
+                    val selected = mode == entry
+                    PixelSurfaceBox(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clickable(role = Role.Button) { onModeChange(entry) }
+                            .testTag("eraser_mode_${entry.name.lowercase()}"),
+                        fillTop = if (selected) RetroAmberFillTop else Color(0xFF22180A),
+                        fillBottom = if (selected) RetroAmberFillBottom else Color(0xFF140D04),
+                        borderTopColor = if (selected) RetroGoldCream else Color(0xFF8C723C),
+                        borderBottomColor = if (selected) RetroAmberBright else Color(0xFF59441E),
+                        borderWidth = if (selected) 1.6.dp else 1.1.dp,
+                        stepSize = 1.6.dp,
+                        cornerSteps = 1,
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FolioEraserModeGlyph(
+                                mode = entry,
+                                color = if (selected) RetroVoid else RetroTextCream,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = shortLabel,
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                    color = if (selected) RetroVoid else RetroTextCream
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
             Text(
@@ -133,13 +165,13 @@ fun EraserDialogCard(
                     )
                     RetroStepperPill(
                         label = "${width.roundToInt()} px",
-                        onDecrement = { onWidthChange((width - 4f).coerceIn(6f, 96f)) },
-                        onIncrement = { onWidthChange((width + 4f).coerceIn(6f, 96f)) }
+                        onDecrement = { onWidthChange((width - 1f).coerceIn(4f, 80f)) },
+                        onIncrement = { onWidthChange((width + 1f).coerceIn(4f, 80f)) }
                     )
                 }
                 RetroPixelSlider(
-                    value = width.coerceIn(6f, 96f),
-                    valueRange = 6f..96f,
+                    value = width.coerceIn(4f, 80f),
+                    valueRange = 4f..80f,
                     onValueChange = onWidthChange
                 )
             }
@@ -168,10 +200,11 @@ fun EraserDialogCard(
 @Composable
 fun LaserDialogCard(
     color: Int,
-    dotMode: Boolean,
+    activeColor: Int,
+    mode: LaserMode,
     fadeSeconds: Float,
     onColorChange: (Int) -> Unit,
-    onDotModeChange: (Boolean) -> Unit,
+    onModeChange: (LaserMode) -> Unit,
     onFadeChange: (Float) -> Unit,
     onTurnOffLaser: () -> Unit,
     onDismiss: () -> Unit,
@@ -212,6 +245,20 @@ fun LaserDialogCard(
                             .testTag("laser_color_$idx")
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(activeColor))
+                        .border(
+                            width = if (color == activeColor) 3.dp else 1.5.dp,
+                            color = if (color == activeColor) RetroGoldCream else Color(0xFF473416),
+                            shape = CircleShape
+                        )
+                        .clickable(role = Role.Button) { onColorChange(activeColor) }
+                        .semantics { contentDescription = "Current ink color" }
+                        .testTag("laser_color_active")
+                )
             }
         }
 
@@ -223,16 +270,23 @@ fun LaserDialogCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RetroSelectableChip(
                     label = "Trail Line",
-                    selected = !dotMode,
-                    onClick = { onDotModeChange(false) },
+                    selected = mode == LaserMode.Line,
+                    onClick = { onModeChange(LaserMode.Line) },
                     testTag = "laser_mode_line",
                     modifier = Modifier.weight(1f)
                 )
                 RetroSelectableChip(
                     label = "Spotlight Dot",
-                    selected = dotMode,
-                    onClick = { onDotModeChange(true) },
+                    selected = mode == LaserMode.Dot,
+                    onClick = { onModeChange(LaserMode.Dot) },
                     testTag = "laser_mode_dot",
+                    modifier = Modifier.weight(1f)
+                )
+                RetroSelectableChip(
+                    label = "Dashed Line",
+                    selected = mode == LaserMode.Dashed,
+                    onClick = { onModeChange(LaserMode.Dashed) },
+                    testTag = "laser_mode_dashed",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -240,8 +294,12 @@ fun LaserDialogCard(
 
         RetroSectionCard {
             Text(
-                text = "Fade Duration",
+                text = "Idle Fade Delay",
                 style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = RetroTextCream)
+            )
+            Text(
+                text = "The laser starts fading after no laser activity for this long.",
+                style = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 9.5.sp, lineHeight = 12.sp, color = RetroTextMuted)
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 LaserFadeSeconds.forEach { sec ->
@@ -312,9 +370,9 @@ fun ShapesDialogCard(
             }
         }
 
-        // Shape Grid (5 columns) with real vector geometry previews via ShapeGeometry.coded
+        // Shape Grid (6 columns) with real vector geometry previews via ShapeGeometry.coded
         RetroSectionCard {
-            val rows = activeShapes.chunked(5)
+            val rows = activeShapes.chunked(6)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 rows.forEach { rowItems ->
                     Row(
@@ -326,7 +384,7 @@ fun ShapesDialogCard(
                             PixelSurfaceBox(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .height(42.dp)
                                     .clickable(role = Role.Button) { onSelectKind(kind) }
                                     .testTag("shape_item_${kind.name.lowercase()}"),
                                 fillTop = if (isSelected) RetroAmberFillTop else Color(0xFF22180A),
@@ -340,11 +398,11 @@ fun ShapesDialogCard(
                                 ShapeMiniGlyph(
                                     kind = kind,
                                     tint = if (isSelected) RetroVoid else RetroGoldCream,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(26.dp, 22.dp)
                                 )
                             }
                         }
-                        repeat(5 - rowItems.size) {
+                        repeat(6 - rowItems.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -391,13 +449,13 @@ fun ShapesDialogCard(
                 )
                 RetroStepperPill(
                     label = "${strokeWidth.roundToInt()} px",
-                    onDecrement = { onWidthChange((strokeWidth - 1f).coerceIn(1f, 24f)) },
-                    onIncrement = { onWidthChange((strokeWidth + 1f).coerceIn(1f, 24f)) }
+                    onDecrement = { onWidthChange((strokeWidth - 1f).coerceIn(0.5f, 32f)) },
+                    onIncrement = { onWidthChange((strokeWidth + 1f).coerceIn(0.5f, 32f)) }
                 )
             }
             RetroPixelSlider(
-                value = strokeWidth.coerceIn(1f, 24f),
-                valueRange = 1f..24f,
+                value = strokeWidth.coerceIn(0.5f, 32f),
+                valueRange = 0.5f..32f,
                 onValueChange = onWidthChange
             )
         }
@@ -409,44 +467,30 @@ private fun ShapeMiniGlyph(kind: ShapeKind, tint: Color, modifier: Modifier = Mo
     Canvas(modifier = modifier) {
         val pts = ShapeGeometry.coded(
             kind = kind,
-            start = Offset(0.14f, 0.14f),
-            end = Offset(0.86f, 0.86f),
+            start = Offset(0.1f, 0.1f),
+            end = Offset(0.9f, 0.9f),
             width = size.width,
             height = size.height,
-            arrowHeadSize = size.minDimension * 0.28f,
-            unbounded = true
+            arrowHeadSize = size.minDimension * 0.35f
         )
-        if (pts.size < 2) return@Canvas
         val solidPath = Path()
         val hiddenPath = Path()
-        var prev: Offset? = null
-        var run = -1f
-        for ((p, code) in pts) {
-            if (code == SolidPen.SILHOUETTE) {
-                prev = null
-                continue
+        pts.zipWithNext { (from, _), (to, code) ->
+            if (code == SolidPen.EDGE || code == SolidPen.HIDDEN) {
+                val target = if (code == SolidPen.EDGE) solidPath else hiddenPath
+                target.moveTo(from.x * size.width, from.y * size.height)
+                target.lineTo(to.x * size.width, to.y * size.height)
             }
-            val from = prev
-            if (from != null && code != SolidPen.LIFT) {
-                val target = if (code == SolidPen.HIDDEN) hiddenPath else solidPath
-                if (run != code) target.moveTo(from.x * size.width, from.y * size.height)
-                target.lineTo(p.x * size.width, p.y * size.height)
-            }
-            run = code
-            prev = p
         }
         drawPath(
             path = solidPath,
             color = tint,
-            style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
             path = hiddenPath,
-            color = tint.copy(alpha = 0.5f),
-            style = Stroke(
-                width = 1.2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f))
-            )
+            color = tint.copy(alpha = 0.45f),
+            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }

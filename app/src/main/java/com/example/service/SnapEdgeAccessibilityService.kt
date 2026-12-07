@@ -129,6 +129,9 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
             },
             onPickImageRequested = {
                 launchAnnotationImagePicker()
+            },
+            onPickScreenColorRequested = { onColorPicked ->
+                requestScreenColorSample(onColorPicked)
             }
         )
         screenLockObserver = ScreenLockObserver(this) { isLocked ->
@@ -367,6 +370,88 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
         }
         if (isCapturingFlow.value) return
         captureWithAccessibility(fromToolbarSave = fromToolbarSave)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun requestScreenColorSample(onColorPicked: (Int) -> Unit): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Toast.makeText(
+                this,
+                "Screen color sampling requires Android 11 or later",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+        if (isCapturingFlow.value) {
+            Toast.makeText(this, "Wait for the current capture to finish", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        isCapturingFlow.value = true
+        mainHandler.postDelayed({
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val hardwareBuffer = screenshot.hardwareBuffer
+                            val colorSpace = screenshot.colorSpace
+                            val bitmap = try {
+                                Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)?.let { hardwareBitmap ->
+                                    hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false).also {
+                                        hardwareBitmap.recycle()
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                Toast.makeText(
+                                    applicationContext,
+                                    "Could not read the screen image: ${error.message}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                null
+                            } finally {
+                                hardwareBuffer.close()
+                            }
+                            isCapturingFlow.value = false
+                            if (bitmap == null) {
+                                Toast.makeText(
+                                    applicationContext,
+                                    "Screen color sampling returned an empty image",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return
+                            }
+                            try {
+                                annotationPresenter.beginScreenColorSampling(bitmap, onColorPicked)
+                            } catch (error: Exception) {
+                                Toast.makeText(
+                                    applicationContext,
+                                    "Could not start screen color sampling: ${error.message}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            isCapturingFlow.value = false
+                            Toast.makeText(
+                                applicationContext,
+                                "Screen color sampling failed (code $errorCode)",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                )
+            } catch (error: Exception) {
+                isCapturingFlow.value = false
+                Toast.makeText(
+                    applicationContext,
+                    "Could not capture screen for color sampling: ${error.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }, 150L)
+        return true
     }
 
     @RequiresApi(Build.VERSION_CODES.R)

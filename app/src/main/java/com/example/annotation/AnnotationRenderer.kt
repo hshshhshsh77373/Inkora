@@ -389,7 +389,7 @@ object AnnotationRenderer {
             Triple(7f * density, mark.colorInt, 0.90f),
             Triple(2.5f * density, Color.WHITE, 0.95f)
         )
-        if (mark.dot || mark.points.size == 1) {
+        if (mark.mode == LaserMode.Dot || mark.points.size == 1) {
             val pt = mark.points.last()
             paint.style = Paint.Style.FILL
             layers.forEach { (widthPx, colorInt, strength) ->
@@ -405,6 +405,9 @@ object AnnotationRenderer {
             for (i in 1 until mark.points.size) lineTo(mark.points[i].x, mark.points[i].y)
         }
         paint.style = Paint.Style.STROKE
+        if (mark.mode == LaserMode.Dashed) {
+            paint.pathEffect = DashPathEffect(floatArrayOf(10f * density, 7f * density), 0f)
+        }
         layers.forEach { (widthPx, colorInt, strength) ->
             paint.color = colorInt
             paint.alpha = (255f * strength * alpha).toInt().coerceIn(0, 255)

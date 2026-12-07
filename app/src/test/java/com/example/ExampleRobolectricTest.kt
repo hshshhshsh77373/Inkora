@@ -4,8 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.DocumentsContract
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.SafStorageHelper
+import com.example.annotation.AnnotationEngineController
+import com.example.annotation.AnnotationTool
+import com.example.annotation.AnnotationToolDialogType
+import com.example.annotation.AnnotationUiState
+import com.example.annotation.BrushStyle
+import com.example.annotation.EraserMode
+import com.example.annotation.Ruler
+import com.example.annotation.ShapeGeometry
+import com.example.annotation.ShapeKind
+import com.example.annotation.ShapeLibrary
+import com.example.annotation.laserAlphaForIdleTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,10 +31,205 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
+    fun `shape library groups and ordering match Folio`() {
+        val expected = listOf(
+            "Basic" to "Line Arrow Rectangle RoundedRectangle Square Capsule Ellipse Circle Triangle RightTriangle Diamond Parallelogram Trapezoid Pentagon Hexagon Octagon Star Cross Heart Cloud Pie Crescent Arc WavyLine Curve",
+            "Flowchart" to "Rectangle RoundedRectangle Diamond Parallelogram Capsule Hexagon PredefinedProcess InternalStorage Document ManualInput ManualOperation OffPage Delay Display Cylinder Circle SummingJunction OrJunction Merge Triangle",
+            "Arrows & callouts" to "BlockRight BlockLeft BlockUp BlockDown BlockLeftRight BlockUpDown BlockFourWay Chevron HomePlate CalloutRect CalloutRounded CalloutOval Starburst",
+            "3D & math" to "Cube Cuboid Pyramid Cone Cylinder Sphere Hemisphere TriPrism Frustum Axes2D Axes3D DoubleArrow NumberGrid Angle RightAngle Brace Bracket Paren",
+            "Connectors" to "Line Arrow DoubleArrow ElbowLine ElbowArrow ElbowDouble SCurve SCurveArrow SCurveDouble",
+            "UML" to "Arrow Inheritance Aggregation Composition"
+        ).map { (group, kinds) -> group to kinds.split(' ') }
+
+        assertEquals(
+            expected,
+            ShapeLibrary.groups.map { (group, kinds) -> group to kinds.map { it.name } }
+        )
+    }
+
+    @Test
+    fun `every shape kind produces finite geometry`() {
+        ShapeKind.entries.forEach { kind ->
+            val points = ShapeGeometry.coded(
+                kind = kind,
+                start = Offset(0.1f, 0.1f),
+                end = Offset(0.9f, 0.9f),
+                width = 400f,
+                height = 700f
+            )
+
+            assertTrue("$kind should have geometry", points.isNotEmpty())
+            assertTrue(
+                "$kind should contain only finite points",
+                points.all { (point, _) -> point.x.isFinite() && point.y.isFinite() }
+            )
+        }
+    }
+
+    @Test
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("Inkora", appName)
+    }
+
+    @Test
+    fun `shape toolbar tap opens its options and Folio default eraser settings are used`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.onToolbarToolTapped(AnnotationTool.SHAPE, AnnotationToolDialogType.SHAPES)
+
+        assertEquals(AnnotationTool.SHAPE, controller.state.value.activeTool)
+        assertEquals(AnnotationToolDialogType.SHAPES, controller.state.value.openDialog)
+        assertEquals(EraserMode.Stroke, controller.state.value.eraserMode)
+        assertEquals(22f, controller.state.value.eraserWidth)
+        assertEquals(3f, controller.state.value.shapeWidth)
+
+        controller.onToolbarToolTapped(AnnotationTool.LASER, AnnotationToolDialogType.LASER)
+        assertEquals(AnnotationToolDialogType.LASER, controller.state.value.openDialog)
+
+        controller.onToolbarToolTapped(AnnotationTool.LASSO, AnnotationToolDialogType.LASSO)
+        controller.setSelection(strokeIds = setOf("stroke"))
+        controller.selectTool(AnnotationTool.PEN, preserveSelection = true)
+        assertEquals(setOf("stroke"), controller.state.value.selectedStrokeIds)
+    }
+
+    @Test
+    fun `selected ink color persists and tints brushes without changing their opacity`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.onToolbarToolTapped(AnnotationTool.PEN, AnnotationToolDialogType.COLOR_PICKER)
+        assertEquals(AnnotationToolDialogType.COLOR_PICKER, controller.state.value.openDialog)
+        controller.setInkColor(0x0012AB34)
+
+        assertEquals(null, controller.state.value.openDialog)
+        assertEquals(0xFF12AB34.toInt(), controller.state.value.inkColor)
+        assertEquals(0xFF12AB34.toInt(), controller.state.value.recentInkColors.first())
+        assertEquals(0xFF12AB34.toInt(), AnnotationEngineController(context).state.value.inkColor)
+
+        val state = AnnotationUiState(
+            brushPresets = listOf(
+                BrushStyle(name = "Pen", width = 2f, color = 0x55112233, presetId = "Pen")
+            ),
+            selectedBrushId = "Pen",
+            inkColor = 0xFF12AB34.toInt()
+        )
+        assertEquals(0x5512AB34, state.selectedBrush.color)
+    }
+
+    @Test
+    fun `blank sticky drafts are discarded and only text saves create notes`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        val blankDraft = controller.addStickyNote()
+        assertTrue(controller.currentSnapshot.blocks.isEmpty())
+        assertEquals(blankDraft, controller.stickyNoteForEditing(blankDraft.id))
+
+        controller.updateStickyNote(blankDraft.id, " \n\t", blankDraft.fill, blankDraft.textSize)
+        assertTrue(controller.currentSnapshot.blocks.isEmpty())
+
+        val draft = controller.addStickyNote()
+        controller.updateStickyNote(draft.id, "A note", draft.fill, draft.textSize)
+        assertEquals("A note", controller.currentSnapshot.blocks.single().text)
+    }
+
+    @Test
+    fun `dismissing a blank sticky draft does not add a note`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.addStickyNote()
+        controller.closeDialog()
+
+        assertTrue(controller.currentSnapshot.blocks.isEmpty())
+    }
+
+    @Test
+    fun `pinch zoom preserves its focal point and clamps the zoom range`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.zoomAround(2f, 100f, 50f)
+
+        assertEquals(2f, controller.state.value.zoom)
+        assertEquals(-100f, controller.state.value.panX)
+        assertEquals(-50f, controller.state.value.panY)
+
+        controller.zoomAround(10f, 100f, 50f)
+
+        assertEquals(5f, controller.state.value.zoom)
+        assertEquals(-300f, controller.state.value.panX)
+        assertEquals(-150f, controller.state.value.panY)
+    }
+
+    @Test
+    fun `visible ruler enables finger input for ruler gestures`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        assertFalse(controller.needsCanvasTouchWindow)
+
+        controller.toggleRuler()
+
+        assertTrue(controller.needsCanvasTouchWindow)
+        controller.toggleRuler()
+        assertFalse(controller.needsCanvasTouchWindow)
+    }
+
+    @Test
+    fun `ruler projects writing onto its selected edge`() {
+        val ruler = Ruler().apply { placeDefault(1080, 1920, 2f) }
+        val edgePoint = ruler.projectToEdge(ruler.cx + 80f, ruler.cy + 110f, 1)
+
+        assertEquals(ruler.thickness / 2f, ruler.across(edgePoint.x, edgePoint.y), 0.001f)
+        assertEquals(192f, ruler.thickness, 0f)
+    }
+
+    @Test
+    fun `ruler snaps starts on its face and just outside either edge`() {
+        val ruler = Ruler().apply { placeDefault(1080, 1920, 2f) }
+        val half = ruler.thickness / 2f
+        val tolerance = 24f * 2f
+
+        assertEquals(1, ruler.snapSideAt(ruler.cx, ruler.cy, tolerance))
+        assertEquals(1, ruler.snapSideAt(ruler.cx, ruler.cy + half + tolerance, tolerance))
+        assertEquals(-1, ruler.snapSideAt(ruler.cx, ruler.cy - half - tolerance, tolerance))
+        assertTrue(ruler.snapSideAt(ruler.cx, ruler.cy + half + tolerance + 1f, tolerance) == null)
+    }
+
+    @Test
+    fun `laser stays solid through activity then fades only after the shared idle delay`() {
+        assertEquals(1f, laserAlphaForIdleTime(5_000L, 1_000L, 350L, active = true), 0f)
+        assertEquals(1f, laserAlphaForIdleTime(999L, 1_000L, 350L, active = false), 0f)
+        assertEquals(0.5f, laserAlphaForIdleTime(1_175L, 1_000L, 350L, active = false), 0.001f)
+        assertEquals(0f, laserAlphaForIdleTime(1_350L, 1_000L, 350L, active = false), 0f)
     }
 
     @Test
