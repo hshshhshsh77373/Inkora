@@ -8,12 +8,9 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RenderEffect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
@@ -199,19 +196,6 @@ object AnnotationRenderer {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
-            fun blur(radius: Float, alpha: Float) {
-                paint.color = ((alpha * level * 255f).roundToInt().coerceIn(0, 255) shl 24) or
-                    (color and 0x00FFFFFF)
-                paint.strokeWidth = baseWidth
-                paint.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
-                canvas.drawPath(path, paint)
-                paint.setRenderEffect(null)
-            }
-            blur(outerRadius, 0.42f)
-            blur(tightRadius, 0.85f)
-            return
-        }
         fun bloom(radius: Float, maxAlpha: Float, rings: Int) {
             for (index in rings downTo 1) {
                 val spread = index / rings.toFloat()
@@ -234,7 +218,7 @@ object AnnotationRenderer {
             isAntiAlias = true
             color = Color.WHITE
             style = Paint.Style.STROKE
-            strokeWidth = (strokeWidth * width / 600f * 0.3f).coerceAtLeast(0.5f)
+            this.strokeWidth = (strokeWidth * width / 600f * 0.3f).coerceAtLeast(0.5f)
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }

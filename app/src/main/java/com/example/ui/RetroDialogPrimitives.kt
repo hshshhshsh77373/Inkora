@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.annotation.AnnotationRenderer
 import com.example.annotation.BrushCatalog
 import com.example.annotation.BrushStyle
 import com.example.annotation.InkPoint
