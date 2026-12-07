@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun Modifier.bringFocusedFieldIntoView(): Modifier {
     val requester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
