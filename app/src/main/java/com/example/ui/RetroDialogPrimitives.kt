@@ -648,7 +648,7 @@ fun BrushWavePreview(
     val responsive = BrushCatalog.pressureResponsive(style.name)
     val previewStroke = remember(
         style.name, style.width, style.color, style.sensitivity,
-        style.texture, style.grain, style.angle, style.variant, waveCycles
+        style.texture, style.grain, style.angle, style.variant, style.neon, style.neonStrength, waveCycles
     ) {
         val count = 48
         val pts = (0..count).map { i ->
@@ -664,7 +664,7 @@ fun BrushWavePreview(
             )
         }
         InkStroke(
-            id = "preview_${style.name}_${style.variant}_${style.width}_${style.color}_${style.sensitivity}_${style.texture}_${style.grain}_${style.angle}",
+            id = "preview_${style.name}_${style.variant}_${style.width}_${style.color}_${style.sensitivity}_${style.texture}_${style.grain}_${style.angle}_${style.neon}_${style.neonStrength}",
             brush = style.name,
             width = style.width.coerceAtMost(28f),
             color = style.color,
@@ -673,7 +673,9 @@ fun BrushWavePreview(
             texture = style.texture,
             grain = style.grain,
             angle = style.angle,
-            variant = style.variant
+            variant = style.variant,
+            neon = style.name == "Pen" && style.neon,
+            neonStrength = style.neonStrength.coerceIn(0f, 1f)
         )
     }
 
@@ -720,7 +722,21 @@ fun BrushWavePreview(
                     nc.drawLine(0f, gy, size.width, gy, gridPaint)
                     gy += cell
                 }
-                previewEngine.draw(nc, previewStroke, size.width, size.height, 1f)
+                if (style.name == "Pen" && style.neon) {
+                    val neonStroke = previewStroke.copy(
+                        color = AnnotationRenderer.neonBodyColor(previewStroke.color)
+                    )
+                    AnnotationRenderer.drawNeonGlow(
+                        nc, previewStroke.points, previewStroke.width, neonStroke.color,
+                        previewStroke.neonStrength, size.width, size.height, 1f
+                    )
+                    previewEngine.draw(nc, neonStroke, size.width, size.height, 1f)
+                    AnnotationRenderer.drawNeonCore(
+                        nc, previewStroke.points, previewStroke.width, size.width, size.height
+                    )
+                } else {
+                    previewEngine.draw(nc, previewStroke, size.width, size.height, 1f)
+                }
             }
         }
     }

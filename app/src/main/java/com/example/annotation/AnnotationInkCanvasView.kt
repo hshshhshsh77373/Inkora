@@ -469,7 +469,8 @@ class AnnotationInkCanvasView(
                         val drawSx = projected?.x ?: sx
                         val drawSy = projected?.y ?: sy
                         val drawNorm = screenToNorm(drawSx, drawSy, ui, w, h)
-                        val brush = ui.selectedBrush
+                        val selectedBrush = ui.selectedBrush
+                        val brush = selectedBrush.copy(width = selectedBrush.widthAtZoom(ui.zoom))
                         activeBrush = brush
                         activeStrokeStartMs = event.eventTime
                         lastSampleX = drawSx
@@ -480,7 +481,7 @@ class AnnotationInkCanvasView(
                         val pressure = computeEffectivePressure(event, brush, ui, 0f)
                         val pt = InkPoint(drawNorm.x, drawNorm.y, pressure, 0L)
                         activeLivePoints += pt
-                        inkEngine.append(pt, brush, w, h)
+                        inkEngine.append(pt, brush.forInkRendering(), w, h)
                         gesture = ActiveGesture.PEN
                         if (ui.holdToSnapShape && rulerSnapSide == null) {
                             handler.postDelayed(holdSnapRunnable, HOLD_SNAP_MS)
@@ -697,7 +698,9 @@ class AnnotationInkCanvasView(
                                 texture = brush.texture,
                                 grain = brush.grain,
                                 angle = brush.angle,
-                                variant = brush.variant
+                                variant = brush.variant,
+                                neon = brush.name == "Pen" && brush.neon,
+                                neonStrength = brush.neonStrength.coerceIn(0f, 1f)
                             )
                             inkEngine.finish(stroke)
                             controller.addStroke(stroke)
@@ -876,7 +879,7 @@ class AnnotationInkCanvasView(
             rebuildStraightLiveLine(start, pt, brush)
         } else {
             activeLivePoints += pt
-            inkEngine.append(pt, brush, w, h)
+            inkEngine.append(pt, brush.forInkRendering(), w, h)
             if (ui.holdToSnapShape && rulerSnapSide == null && dist > 6f * density) {
                 handler.removeCallbacks(holdSnapRunnable)
                 handler.postDelayed(holdSnapRunnable, HOLD_SNAP_MS)
@@ -903,7 +906,7 @@ class AnnotationInkCanvasView(
         inkEngine.clearLive()
         val w = width.toFloat()
         val h = height.toFloat()
-        line.forEach { inkEngine.append(it, brush, w, h) }
+        line.forEach { inkEngine.append(it, brush.forInkRendering(), w, h) }
     }
 
     private fun computeEffectivePressure(
@@ -964,6 +967,9 @@ class AnnotationInkCanvasView(
         val points = if (pointer == null) freePolygonPoints.toList() else freePolygonPoints + pointer
         return points.takeIf { it.size >= 2 }?.let { buildFreePolygonStroke(it, closed = false, ui) }
     }
+
+    private fun BrushStyle.forInkRendering(): BrushStyle =
+        if (name == "Pen" && neon) copy(color = AnnotationRenderer.neonBodyColor(color)) else this
 
     private fun addFreePolygonCorner(point: Offset, eventTime: Long, ui: AnnotationUiState, w: Float, h: Float) {
         val reach = 20f * density
@@ -1070,7 +1076,16 @@ class AnnotationInkCanvasView(
 
         // Live in-progress stroke
         if (gesture == ActiveGesture.PEN) {
+            activeBrush?.takeIf { it.name == "Pen" && it.neon }?.let { brush ->
+                AnnotationRenderer.drawNeonGlow(
+                    canvas, activeLivePoints, brush.width, AnnotationRenderer.neonBodyColor(brush.color),
+                    brush.neonStrength, w, h, ui.zoom
+                )
+            }
             inkEngine.drawLive(canvas, width, height, ui.zoom)
+            activeBrush?.takeIf { it.name == "Pen" && it.neon }?.let { brush ->
+                AnnotationRenderer.drawNeonCore(canvas, activeLivePoints, brush.width, w, h)
+            }
         }
 
         // Live shape preview

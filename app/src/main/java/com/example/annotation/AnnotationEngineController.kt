@@ -341,7 +341,10 @@ class AnnotationEngineController(context: Context) {
                 updateSelectedBrush {
                     template.copy(
                         presetId = active.presetId,
-                        color = applyHardcodedInkRgb(template.color)
+                        color = applyHardcodedInkRgb(template.color),
+                        neon = if (template.name == "Pen") active.neon else false,
+                        neonStrength = if (template.name == "Pen") active.neonStrength else template.neonStrength,
+                        scale = if (template.name == "Pen") active.scale else template.scale
                     )
                 }
             } else {
@@ -369,7 +372,17 @@ class AnnotationEngineController(context: Context) {
         val updated = BrushCatalog.clampWidth(transform(active)).let {
             it.copy(color = applyHardcodedInkRgb(it.color))
         }
-        val next = cur.brushPresets.map { if (it.presetId == active.presetId) updated else it }
+        val next = cur.brushPresets.map { preset ->
+            when {
+                preset.presetId == active.presetId -> updated
+                active.name == "Pen" && preset.name == "Pen" -> preset.copy(
+                    neon = updated.neon,
+                    neonStrength = updated.neonStrength,
+                    scale = updated.scale
+                )
+                else -> preset
+            }
+        }
         brushStore.save(next)
         _state.update { it.copy(brushPresets = next) }
     }

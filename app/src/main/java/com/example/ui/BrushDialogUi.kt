@@ -63,7 +63,7 @@ import kotlin.math.roundToInt
  * Pixel-for-pixel retro Pen / Brush dialog matching the user's attached reference design
  * with 100% real Folio BrushCatalog presets, JetpackInkEngine & NaturalMediaRenderer wave previews,
  * Size stepper + slider, Opacity slider, Pressure Response slider, and collapsible brush-specific
- * Bristles & Paint Load / Texture & Grain / Nib Angle controls.
+ * Bristles & Paint Load / Texture & Grain / Nib Angle controls, plus Pen-only Neon and Scale.
  *
  * Brush presets preserve their opacity while inheriting the selected toolbar ink color.
  */
@@ -285,35 +285,37 @@ fun BrushDialogCard(
             )
         }
 
-        // Row 7: Opacity Card (Checkerboard Icon + Opacity + XX% + Slider)
-        RetroSectionCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        // Neon uses opaque ink, so opacity is hidden while that effect is enabled.
+        if (selectedBrush.name != "Pen" || !selectedBrush.neon) {
+            RetroSectionCard {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    PixelCheckerMiniIcon(modifier = Modifier.size(13.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        PixelCheckerMiniIcon(modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "Opacity",
+                            style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = RetroTextCream)
+                        )
+                    }
                     Text(
-                        text = "Opacity",
-                        style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = RetroTextCream)
+                        text = "${(opacityFraction * 100f).roundToInt()}%",
+                        style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = RetroGoldCream)
                     )
                 }
-                Text(
-                    text = "${(opacityFraction * 100f).roundToInt()}%",
-                    style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = RetroGoldCream)
+                RetroPixelSlider(
+                    value = opacityFraction,
+                    valueRange = 0.1f..1f,
+                    onValueChange = { frac ->
+                        onUpdateBrush { it.copy(color = colorWithAlpha(selectedBrush.color, frac)) }
+                    }
                 )
             }
-            RetroPixelSlider(
-                value = opacityFraction,
-                valueRange = 0.1f..1f,
-                onValueChange = { frac ->
-                    onUpdateBrush { it.copy(color = colorWithAlpha(selectedBrush.color, frac)) }
-                }
-            )
         }
 
         // Row 8: Pressure Response Card (or constant-width info for Fineliner/Marker/Highlighter/Gel pen)
@@ -443,6 +445,7 @@ fun BrushDialogCard(
                             onValueChange = { a -> onUpdateBrush { it.copy(angle = a) } }
                         )
                     }
+
                 }
             }
 
@@ -450,6 +453,60 @@ fun BrushDialogCard(
                 text = "Sizes are canvas px at 100% zoom. Pressure brushes draw up to about 2× at full pressure.",
                 style = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 9.sp, lineHeight = 12.sp, color = RetroTextMuted)
             )
+        }
+
+        if (selectedBrush.name == "Pen") {
+            RetroSectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PixelBristlesMiniIcon(modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Neon & Scale",
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = RetroTextCream
+                        )
+                    )
+                }
+                RetroToggleRow(
+                    title = "Neon",
+                    subtitle = "Glow halo and a bright white core",
+                    checked = selectedBrush.neon,
+                    onCheckedChange = { enabled -> onUpdateBrush { it.copy(neon = enabled) } },
+                    testTag = "brush_neon_toggle"
+                )
+                if (selectedBrush.neon) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            "Glow intensity",
+                            style = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp, color = RetroTextWarm)
+                        )
+                        Text(
+                            "${(selectedBrush.neonStrength.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+                            style = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = RetroGoldCream)
+                        )
+                    }
+                    RetroPixelSlider(
+                        value = selectedBrush.neonStrength.coerceIn(0f, 1f),
+                        valueRange = 0f..1f,
+                        onValueChange = { strength ->
+                            onUpdateBrush { it.copy(neonStrength = strength.coerceIn(0f, 1f)) }
+                        }
+                    )
+                }
+                RetroToggleRow(
+                    title = "Scale",
+                    subtitle = if (selectedBrush.scale) "Stroke width scales with canvas zoom" else "Keep stroke width constant on screen",
+                    checked = selectedBrush.scale,
+                    onCheckedChange = { scale -> onUpdateBrush { it.copy(scale = scale) } },
+                    testTag = "brush_scale_toggle"
+                )
+            }
         }
     }
 }

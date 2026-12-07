@@ -136,7 +136,10 @@ class BrushPresetStore(private val prefs: SharedPreferences) {
                     texture = item.optDouble("texture", base.texture.toDouble()).toFloat(),
                     grain = item.optDouble("grain", base.grain.toDouble()).toFloat(),
                     angle = item.optDouble("angle", base.angle.toDouble()).toFloat(),
-                    variant = item.optString("variant", base.variant)
+                    variant = item.optString("variant", base.variant),
+                    neon = item.optBoolean("neon", base.neon),
+                    neonStrength = item.optDouble("neonStrength", base.neonStrength.toDouble()).toFloat().coerceIn(0f, 1f),
+                    scale = item.optBoolean("scale", base.scale)
                 )
             }.distinctBy { it.presetId }
             parsed.ifEmpty { defaults }
@@ -157,6 +160,9 @@ class BrushPresetStore(private val prefs: SharedPreferences) {
                 put("grain", brush.grain)
                 put("angle", brush.angle)
                 put("variant", brush.variant)
+                put("neon", brush.neon)
+                put("neonStrength", brush.neonStrength.coerceIn(0f, 1f))
+                put("scale", brush.scale)
             })
         }
         prefs.edit().putString("inkora-brush-presets-v1", arr.toString()).apply()

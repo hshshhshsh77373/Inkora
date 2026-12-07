@@ -12,6 +12,7 @@ import com.example.annotation.AnnotationTool
 import com.example.annotation.AnnotationToolDialogType
 import com.example.annotation.AnnotationUiState
 import com.example.annotation.BrushStyle
+import com.example.annotation.BrushCatalog
 import com.example.annotation.EraserMode
 import com.example.annotation.InkPoint
 import com.example.annotation.InkStroke
@@ -148,6 +149,35 @@ class ExampleRobolectricTest {
             inkColor = 0xFF12AB34.toInt()
         )
         assertEquals(0x5512AB34, state.selectedBrush.color)
+    }
+
+    @Test
+    fun `pen neon and scale settings persist across Pen variants only`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        controller.updateSelectedBrush {
+            it.copy(neon = true, neonStrength = 0.82f, scale = false)
+        }
+
+        val reopened = AnnotationEngineController(context)
+        assertTrue(reopened.state.value.selectedBrush.neon)
+        assertEquals(0.82f, reopened.state.value.selectedBrush.neonStrength, 0.001f)
+        assertFalse(reopened.state.value.selectedBrush.scale)
+        assertEquals(1f, reopened.state.value.selectedBrush.widthAtZoom(2f), 0.001f)
+
+        reopened.selectBrushVariant(BrushCatalog.forType("Pen").last())
+        assertTrue(reopened.state.value.selectedBrush.neon)
+        assertFalse(reopened.state.value.selectedBrush.scale)
+
+        reopened.selectBrushType("Pencil")
+        assertFalse(reopened.state.value.selectedBrush.neon)
+        assertTrue(reopened.state.value.selectedBrush.scale)
+        assertEquals(3f, reopened.state.value.selectedBrush.widthAtZoom(2f), 0.001f)
     }
 
     @Test

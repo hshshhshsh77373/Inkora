@@ -84,7 +84,9 @@ data class InkStroke(
     val texture: Float = 0.65f,
     val grain: Float = 1f,
     val angle: Float = 0f,
-    val variant: String = ""
+    val variant: String = "",
+    val neon: Boolean = false,
+    val neonStrength: Float = 0.6f
 )
 
 data class InkText(
@@ -163,8 +165,14 @@ data class BrushStyle(
     val texture: Float = 0.65f,
     val grain: Float = 1f,
     val angle: Float = 0f,
-    val variant: String = ""
-)
+    val variant: String = "",
+    val neon: Boolean = false,
+    val neonStrength: Float = 0.6f,
+    val scale: Boolean = true
+) {
+    fun widthAtZoom(zoom: Float): Float =
+        if (name == "Pen" && !scale) width / zoom.coerceAtLeast(0.1f) else width
+}
 
 data class PressureProfile(val name: String, val threshold: Float)
 

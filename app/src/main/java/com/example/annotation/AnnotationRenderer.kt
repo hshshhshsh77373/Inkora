@@ -8,13 +8,17 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RenderEffect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Unified high-performance Canvas renderer for all Folio annotation primitives:
@@ -24,6 +28,7 @@ import java.io.File
 object AnnotationRenderer {
     private class Scratch {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val neonPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val path = Path()
         val bounds = RectF()
@@ -134,7 +139,11 @@ object AnnotationRenderer {
             return
         }
         if (JetpackInkEngine.supports(stroke.engine) && !stroke.filled) {
-            (ink ?: local.get()!!.ink).draw(canvas, stroke, width, height, viewportZoom)
+            val neon = stroke.brush == "Pen" && stroke.neon
+            if (neon) drawNeonGlow(canvas, stroke.points, stroke.width, stroke.color, stroke.neonStrength, width, height, viewportZoom)
+            val renderedStroke = if (neon) stroke.copy(color = neonBodyColor(stroke.color)) else stroke
+            (ink ?: local.get()!!.ink).draw(canvas, renderedStroke, width, height, viewportZoom)
+            if (neon) drawNeonCore(canvas, stroke.points, stroke.width, width, height)
             return
         }
         val scratch = local.get()!!
@@ -164,6 +173,86 @@ object AnnotationRenderer {
             paint.color = stroke.color
         }
         (ink ?: local.get()!!.ink).draw(canvas, stroke.copy(filled = false), width, height, viewportZoom)
+    }
+
+    fun drawNeonGlow(
+        canvas: Canvas,
+        points: List<InkPoint>,
+        strokeWidth: Float,
+        color: Int,
+        strength: Float,
+        width: Float,
+        height: Float,
+        zoom: Float
+    ) {
+        if (points.isEmpty() || strength <= 0f) return
+        val path = neonPath(points, width, height) ?: return
+        val level = strength.coerceIn(0f, 1f)
+        val baseWidth = (strokeWidth * width / 600f).coerceAtLeast(0.5f)
+        val floorRadius = 6f / zoom.coerceAtLeast(0.1f)
+        val outerRadius = maxOf(baseWidth * (1.8f + 5f * level), floorRadius)
+        val tightRadius = maxOf(baseWidth * (0.7f + 1.8f * level), 2.5f / zoom.coerceAtLeast(0.1f))
+        val paint = local.get()!!.neonPaint.apply {
+            reset()
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
+            fun blur(radius: Float, alpha: Float) {
+                paint.color = ((alpha * level * 255f).roundToInt().coerceIn(0, 255) shl 24) or
+                    (color and 0x00FFFFFF)
+                paint.strokeWidth = baseWidth
+                paint.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+                canvas.drawPath(path, paint)
+                paint.setRenderEffect(null)
+            }
+            blur(outerRadius, 0.42f)
+            blur(tightRadius, 0.85f)
+            return
+        }
+        fun bloom(radius: Float, maxAlpha: Float, rings: Int) {
+            for (index in rings downTo 1) {
+                val spread = index / rings.toFloat()
+                val alpha = (maxAlpha * level * (0.25f + 0.75f * (1f - spread)) / rings * 255f)
+                    .roundToInt().coerceIn(0, 255)
+                paint.color = (alpha shl 24) or (color and 0x00FFFFFF)
+                paint.strokeWidth = baseWidth + 2f * radius * spread
+                canvas.drawPath(path, paint)
+            }
+        }
+        bloom(outerRadius, 0.42f, 6)
+        bloom(tightRadius, 0.85f, 4)
+    }
+
+    fun drawNeonCore(canvas: Canvas, points: List<InkPoint>, strokeWidth: Float, width: Float, height: Float) {
+        if (points.isEmpty()) return
+        val path = neonPath(points, width, height) ?: return
+        val paint = local.get()!!.neonPaint.apply {
+            reset()
+            isAntiAlias = true
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = (strokeWidth * width / 600f * 0.3f).coerceAtLeast(0.5f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawPath(path, paint)
+    }
+
+    fun neonBodyColor(color: Int): Int {
+        fun lift(channel: Int) = (channel + (255 - channel) * 0.1f).roundToInt().coerceIn(0, 255)
+        return Color.rgb(lift(Color.red(color)), lift(Color.green(color)), lift(Color.blue(color)))
+    }
+
+    private fun neonPath(points: List<InkPoint>, width: Float, height: Float): Path? {
+        if (points.isEmpty()) return null
+        return local.get()!!.path.apply {
+            rewind()
+            moveTo(points.first().x * width, points.first().y * height)
+            points.drop(1).forEach { lineTo(it.x * width, it.y * height) }
+        }
     }
 
     private fun drawSolid(canvas: Canvas, stroke: InkStroke, width: Float, height: Float) {
