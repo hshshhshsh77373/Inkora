@@ -379,6 +379,10 @@ fun AnnotationToolDialogWindowContent(
     maxHeight: Dp,
     onPickImageRequested: () -> Unit,
     onPickScreenColorRequested: (Int, ScreenColorSamplingCallbacks) -> Boolean,
+    onPlaceClockWidget: (ClockWidgetConfig) -> Unit,
+    onBeginClockWidgetDrag: (ClockWidgetConfig, Offset) -> Unit,
+    onMoveClockWidgetDrag: (Offset) -> Unit,
+    onFinishClockWidgetDrag: () -> Unit,
     onDismiss: () -> Unit,
     onSizeChanged: (IntSize) -> Unit
 ) {
@@ -432,6 +436,8 @@ fun AnnotationToolDialogWindowContent(
                 onOpenText = { controller.openTextDialog(null) },
                 onOpenInsert = { controller.openDialog(AnnotationToolDialogType.INSERT) },
                 onOpenStickers = { controller.openDialog(AnnotationToolDialogType.STICKERS) },
+                onOpenTimer = { controller.openDialog(AnnotationToolDialogType.TIMER) },
+                onOpenCountdown = { controller.openDialog(AnnotationToolDialogType.COUNTDOWN) },
                 onOpenFill = { controller.openDialog(AnnotationToolDialogType.FILL) },
                 onToggleRuler = { controller.toggleRuler() },
                 onOpenZoom = { controller.openDialog(AnnotationToolDialogType.ZOOM) },
@@ -441,6 +447,17 @@ fun AnnotationToolDialogWindowContent(
                 onPaste = { controller.pasteClipboard() },
                 onOpenClearAll = { controller.openDialog(AnnotationToolDialogType.CLEAR_ALL) },
                 maxWidth = maxWidth
+            )
+            AnnotationToolDialogType.TIMER,
+            AnnotationToolDialogType.COUNTDOWN -> TimeToolDialogCard(
+                dialogType = dialog,
+                onDismiss = onDismiss,
+                onPlaceNow = onPlaceClockWidget,
+                onBeginDrag = onBeginClockWidgetDrag,
+                onDragBy = onMoveClockWidgetDrag,
+                onFinishDrag = onFinishClockWidgetDrag,
+                maxWidth = maxWidth,
+                maxHeight = maxHeight
             )
             AnnotationToolDialogType.PEN_BRUSH -> BrushDialogCard(
                 selectedBrush = uiState.selectedBrush,

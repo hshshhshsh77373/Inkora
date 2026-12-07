@@ -87,6 +87,55 @@ fun PixelTargetSectionIcon(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+fun PixelClockSectionIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val g = 16f
+        mpx(g, 6f, 1f, 4f, 1.4f, MtGoldBright)
+        mpx(g, 6f, 13.6f, 4f, 1.4f, MtGoldDeep)
+        mpx(g, 1f, 6f, 1.4f, 4f, MtGoldBright)
+        mpx(g, 13.6f, 6f, 1.4f, 4f, MtGoldDeep)
+        mpx(g, 3f, 3f, 10f, 10f, MtOutline)
+        mpx(g, 4f, 4f, 8f, 8f, MtGoldMid)
+        mpx(g, 5f, 4.5f, 6f, 1f, MtGoldBright)
+        mpx(g, 7.3f, 5.3f, 1.3f, 3.2f, MtCream)
+        mpx(g, 8.2f, 7.4f, 2.8f, 1.3f, MtCream)
+        mpx(g, 7.4f, 7.4f, 1.2f, 1.2f, MtOutline)
+    }
+}
+
+@Composable
+fun PixelMtTimerIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val g = 16f
+        mpx(g, 6f, 1f, 4f, 1.5f, MtGoldBright)
+        mpx(g, 7f, 2.2f, 2f, 1.5f, MtGoldMid)
+        mpx(g, 3f, 4f, 10f, 10f, MtOutline)
+        mpx(g, 4f, 5f, 8f, 8f, MtGoldMid)
+        mpx(g, 5f, 5.6f, 6f, 1f, MtGoldBright)
+        mpx(g, 7.3f, 6.4f, 1.4f, 2.8f, MtCream)
+        mpx(g, 8.5f, 8f, 2.7f, 1.4f, MtCream)
+        mpx(g, 7.3f, 8f, 1.4f, 1.4f, MtOutline)
+    }
+}
+
+@Composable
+fun PixelMtCountdownIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val g = 16f
+        mpx(g, 6f, 1f, 4f, 1.5f, MtGoldBright)
+        mpx(g, 7f, 2.2f, 2f, 1.5f, MtGoldMid)
+        mpx(g, 3f, 4f, 10f, 10f, MtOutline)
+        mpx(g, 4f, 5f, 8f, 8f, MtGoldDeep)
+        mpx(g, 5f, 5.6f, 6f, 1f, MtGoldBright)
+        mpx(g, 7f, 6.7f, 2f, 2f, MtCream)
+        mpx(g, 5.8f, 8.6f, 4.4f, 1f, MtCream)
+        mpx(g, 6.8f, 10f, 2.4f, 1f, MtGoldBright)
+        mpx(g, 4f, 12f, 2f, 2f, MtGoldDeep)
+        mpx(g, 10f, 12f, 2f, 2f, MtGoldDeep)
+    }
+}
+
 /** Section 3 header icon: diagonal golden pixel wrench. */
 @Composable
 fun PixelWrenchSectionIcon(modifier: Modifier = Modifier) {

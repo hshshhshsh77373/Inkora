@@ -12,6 +12,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Choreographer
 import android.view.Gravity
@@ -55,6 +56,10 @@ import com.example.stylus.ActiveStylusController
 import com.example.ui.AnnotationCanvasLayer
 import com.example.ui.AnnotationToolDialogWindowContent
 import com.example.ui.ActiveMoreToolShortcut
+import com.example.ui.ClockWidgetConfig
+import com.example.ui.ClockWidgetMode
+import com.example.ui.ClockWidgetSession
+import com.example.ui.FloatingClockWidget
 import com.example.ui.FloatingAnnotationToolbarWindowContent
 import com.example.ui.FloatingEyeHiddenIcon
 import com.example.ui.NATURAL_HORIZONTAL_TOOLBAR_WIDTH_DP
@@ -211,13 +216,8 @@ private class ColorSamplingView(
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER ||
-            event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
-        ) {
-            if (panelActionAt(event.x, event.y) == PanelAction.NONE) {
-                previewAt(event.x, event.y)
-            }
-        }
+        // Hover must not move or change the color sampling position. Sampling changes
+        // only after a real touch or stylus contact.
         return true
     }
 
@@ -548,6 +548,7 @@ class AnnotationOverlayPresenter(
     private var toolDialogImeBottomPx = 0
     private var toolDialogBaseMaxHeightDp = 580f
     private val toolDialogMaxHeightDpFlow = MutableStateFlow(580f)
+    private var pendingToolDialogImeUpdate: Runnable? = null
     private var colorSamplingView: ColorSamplingView? = null
     private var colorSamplingBitmap: Bitmap? = null
     private var colorButtonBoundsOnScreen: RectF? = null
@@ -565,6 +566,13 @@ class AnnotationOverlayPresenter(
     private var auxFloatingContainer: AuxFloatingBarContainer? = null
     private var auxFloatingParams: WindowManager.LayoutParams? = null
     private var auxFloatingOwner: OverlayLifecycleOwner? = null
+
+    // Window 6: Floating stopwatch/countdown widget.
+    private var clockWidgetView: ComposeView? = null
+    private var clockWidgetParams: WindowManager.LayoutParams? = null
+    private var clockWidgetOwner: OverlayLifecycleOwner? = null
+    private val clockWidgetSessionFlow = MutableStateFlow<ClockWidgetSession?>(null)
+    private var clockWidgetDragStartedFromDialog = false
 
     private var stylusController: ActiveStylusController? = null
     private var savedToolbarState: SavedToolbarState? = null
@@ -887,6 +895,7 @@ class AnnotationOverlayPresenter(
         cancelSnapAnimators()
         removeEyeHiddenBubbleWindow()
         removeAuxFloatingWindow()
+        removeClockWidgetWindow()
         removeToolDialogWindow()
         removeToolbarWindow()
 
@@ -1721,7 +1730,20 @@ class AnnotationOverlayPresenter(
     private fun dialogNeedsKeyboardFocus(dialog: AnnotationToolDialogType?): Boolean =
         dialog == AnnotationToolDialogType.TEXT ||
             dialog == AnnotationToolDialogType.STICKY_EDIT ||
-            dialog == AnnotationToolDialogType.COLOR_PICKER
+            dialog == AnnotationToolDialogType.COLOR_PICKER ||
+            dialog == AnnotationToolDialogType.STICKERS
+
+    private fun dialogUsesImeLayout(dialog: AnnotationToolDialogType?): Boolean =
+        dialog == AnnotationToolDialogType.TEXT ||
+            dialog == AnnotationToolDialogType.STICKY_EDIT ||
+            dialog == AnnotationToolDialogType.STICKERS
+
+    private fun dialogSoftInputMode(dialog: AnnotationToolDialogType?): Int =
+        when {
+            !dialogNeedsKeyboardFocus(dialog) || dialogUsesImeLayout(dialog) ->
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            else -> WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        }
 
     private fun syncToolDialogWindow(dialog: AnnotationToolDialogType?) {
         if (dialog == null) {
@@ -1733,8 +1755,9 @@ class AnnotationOverlayPresenter(
         if (toolDialogContainer == null) {
             addToolDialogWindow(dialog)
         } else {
-            if (dialogNeedsKeyboardFocus(previous) != dialogNeedsKeyboardFocus(dialog)) {
+            if (previous != dialog) {
                 updateToolDialogFocusability(dialog)
+                updateToolDialogImeLayout(toolDialogImeBottomPx)
             }
             updateToolDialogWindowPosition()
         }
@@ -1786,11 +1809,7 @@ class AnnotationOverlayPresenter(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             @Suppress("DEPRECATION")
-            softInputMode = if (needsKeyboard) {
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            } else {
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            }
+            softInputMode = dialogSoftInputMode(initialDialog)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -1822,6 +1841,10 @@ class AnnotationOverlayPresenter(
                         onPickScreenColorRequested = { initialColor, callbacks ->
                             requestScreenColorSampling(initialColor, callbacks)
                         },
+                        onPlaceClockWidget = ::placeClockWidget,
+                        onBeginClockWidgetDrag = ::beginClockWidgetDrag,
+                        onMoveClockWidgetDrag = ::moveClockWidgetDrag,
+                        onFinishClockWidgetDrag = ::finishClockWidgetDrag,
                         onDismiss = { engineController.closeDialog() },
                         onSizeChanged = { measured ->
                             if (measured.width > 0 && measured.height > 0 && measured != toolDialogSize) {
@@ -1837,7 +1860,9 @@ class AnnotationOverlayPresenter(
         val container = ToolDialogWindowContainer(
             context = context,
             onOutsideTouch = { ev ->
-                if (!isPointInsideView(toolbarContainer, ev.rawX, ev.rawY)) {
+                if (!dialogNeedsKeyboardFocus(currentDialogType) &&
+                    !isPointInsideView(toolbarContainer, ev.rawX, ev.rawY)
+                ) {
                     engineController.closeDialog()
                 }
             },
@@ -1845,13 +1870,28 @@ class AnnotationOverlayPresenter(
             onBackPressed = { engineController.closeDialog() }
         ).apply {
             isFocusableInTouchMode = true
-            setOnApplyWindowInsetsListener { _, insets ->
+            setOnApplyWindowInsetsListener { windowView, insets ->
                 val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     insets.getInsets(WindowInsets.Type.ime()).bottom
                 } else {
                     (insets.systemWindowInsetBottom - resolveScreenBounds().bottomInset).coerceAtLeast(0)
                 }
-                updateToolDialogImeBottom(imeBottom)
+                val imeVisible = imeBottom > 0 ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        insets.isVisible(WindowInsets.Type.ime()))
+                pendingToolDialogImeUpdate?.let(windowView::removeCallbacks)
+                Runnable {
+                    pendingToolDialogImeUpdate = null
+                    when {
+                        imeVisible && imeBottom > 0 && toolDialogImeBottomPx == 0 ->
+                            updateToolDialogImeLayout(imeBottom)
+                        !imeVisible && toolDialogImeBottomPx > 0 ->
+                            updateToolDialogImeLayout(0)
+                    }
+                }.also { update ->
+                    pendingToolDialogImeUpdate = update
+                    windowView.postDelayed(update, TOOL_DIALOG_IME_UPDATE_DEBOUNCE_MS)
+                }
                 insets
             }
             setViewTreeLifecycleOwner(owner)
@@ -1884,16 +1924,12 @@ class AnnotationOverlayPresenter(
         val params = toolDialogParams ?: return
         val focusable = dialogNeedsKeyboardFocus(dialog)
         val nextFlags = buildToolDialogFlags(focusable)
-        if (params.flags != nextFlags) {
+        @Suppress("DEPRECATION")
+        val nextSoftInputMode = dialogSoftInputMode(dialog)
+        val windowParamsChanged = params.flags != nextFlags || params.softInputMode != nextSoftInputMode
+        if (windowParamsChanged) {
             params.flags = nextFlags
-            @Suppress("DEPRECATION")
-            run {
-                params.softInputMode = if (focusable) {
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                } else {
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-                }
-            }
+            params.softInputMode = nextSoftInputMode
             runCatching {
                 windowManager.updateViewLayout(view, params)
                 if (focusable) {
@@ -1918,22 +1954,28 @@ class AnnotationOverlayPresenter(
         }
     }
 
-    private fun updateToolDialogImeBottom(imeBottomPx: Int) {
+    private fun updateToolDialogImeLayout(imeBottomPx: Int) {
         val nextImeBottom = imeBottomPx.coerceAtLeast(0)
-        if (toolDialogImeBottomPx == nextImeBottom) return
+        val imeChanged = toolDialogImeBottomPx != nextImeBottom
         toolDialogImeBottomPx = nextImeBottom
 
-        val bounds = resolveScreenBounds()
-        val safeBottomInset = maxOf(bounds.bottomInset, nextImeBottom)
-        val availableHeightDp = (
-            (bounds.height - safeBottomInset - bounds.topInset - 2f * edgePadPx()) / density
-            ).coerceAtLeast(1f)
-        toolDialogMaxHeightDpFlow.value = if (nextImeBottom > 0) {
-            minOf(toolDialogBaseMaxHeightDp, availableHeightDp)
+        val dialogUsesImeLayout = dialogUsesImeLayout(currentDialogType)
+        val nextMaxHeightDp = if (nextImeBottom > 0 && dialogUsesImeLayout) {
+            val bounds = resolveScreenBounds()
+            minOf(toolDialogBaseMaxHeightDp, (
+                (bounds.height - maxOf(bounds.bottomInset, nextImeBottom) -
+                    bounds.topInset - 2f * edgePadPx()) / density - 18f
+                ).coerceAtLeast(1f))
         } else {
             toolDialogBaseMaxHeightDp
         }
-        updateToolDialogWindowPosition()
+        val heightChanged = toolDialogMaxHeightDpFlow.value != nextMaxHeightDp
+        if (heightChanged) {
+            toolDialogMaxHeightDpFlow.value = nextMaxHeightDp
+        }
+        if (heightChanged || (imeChanged && dialogUsesImeLayout)) {
+            updateToolDialogWindowPosition()
+        }
     }
 
     private fun computeToolDialogOffset(dialogW: Float, dialogH: Float): Offset {
@@ -1941,14 +1983,17 @@ class AnnotationOverlayPresenter(
         val pad = edgePadPx()
         val gapPx = 8f * density
         val minY = maxOf(bounds.topInset.toFloat(), toolbarMinYPx())
-        val maxBottomY = (
-            bounds.height - maxOf(bounds.bottomInset, toolDialogImeBottomPx) - 4f * density
-            ).coerceAtLeast(if (toolDialogImeBottomPx > 0) minY else minY + 60f * density)
-        if (toolDialogImeBottomPx > 0) {
+        val maxBottomY = (bounds.height - bounds.bottomInset - 4f * density)
+            .coerceAtLeast(minY + 60f * density)
+        val dialogUsesImeLayout = dialogUsesImeLayout(currentDialogType)
+        if (toolDialogImeBottomPx > 0 && dialogUsesImeLayout) {
+            val visibleBottom = (bounds.height - maxOf(bounds.bottomInset, toolDialogImeBottomPx) -
+                4f * density).coerceAtLeast(minY)
             val maxDialogX = (bounds.width - dialogW - pad).coerceAtLeast(pad)
             val centeredX = ((bounds.width - dialogW) / 2f).coerceIn(pad, maxDialogX)
-            val targetY = (maxBottomY - dialogH).coerceAtLeast(minY)
-            return Offset(centeredX, targetY)
+            val centeredY = (minY + (visibleBottom - minY - dialogH) / 2f)
+                .coerceIn(minY, (visibleBottom - dialogH).coerceAtLeast(minY))
+            return Offset(centeredX, centeredY)
         }
         val tParams = toolbarParams
         val barX = tParams?.x?.toFloat() ?: pad
@@ -1974,6 +2019,8 @@ class AnnotationOverlayPresenter(
 
     private fun removeToolDialogWindow() {
         toolDialogContainer?.let { view ->
+            pendingToolDialogImeUpdate?.let(view::removeCallbacks)
+            pendingToolDialogImeUpdate = null
             runCatching { windowManager.removeViewImmediate(view) }
         }
         toolDialogOwner?.onDestroy()
@@ -2302,6 +2349,168 @@ class AnnotationOverlayPresenter(
         auxFloatingOwner = null
     }
 
+    private fun placeClockWidget(config: ClockWidgetConfig) {
+        if (config.mode == ClockWidgetMode.COUNTDOWN && config.durationMillis <= 0L) return
+        val bounds = resolveScreenBounds()
+        val width = (230f * density).roundToInt()
+        val height = (112f * density).roundToInt()
+        createClockWidget(
+            config = config,
+            x = ((bounds.width - width) / 2).coerceAtLeast(0),
+            y = ((bounds.height - height) / 2).coerceAtLeast(0)
+        )
+        startClockWidget()
+        engineController.closeDialog()
+    }
+
+    private fun beginClockWidgetDrag(config: ClockWidgetConfig, pointer: Offset) {
+        if (config.mode == ClockWidgetMode.COUNTDOWN && config.durationMillis <= 0L) return
+        val dialogParams = toolDialogParams ?: return
+        val dialog = toolDialogContainer ?: return
+        val width = (230f * density).roundToInt()
+        val height = (112f * density).roundToInt()
+        createClockWidget(
+            config = config,
+            x = dialogParams.x + pointer.x.roundToInt() - width / 2,
+            y = dialogParams.y + pointer.y.roundToInt() - height / 2
+        )
+        dialog.alpha = 0f
+        clockWidgetDragStartedFromDialog = true
+    }
+
+    private fun moveClockWidgetDrag(delta: Offset) {
+        val params = clockWidgetParams ?: return
+        val view = clockWidgetView ?: return
+        val bounds = resolveScreenBounds()
+        val width = view.width.takeIf { it > 0 } ?: (230f * density).roundToInt()
+        val height = view.height.takeIf { it > 0 } ?: (112f * density).roundToInt()
+        params.x = (params.x + delta.x.roundToInt()).coerceIn(0, (bounds.width - width).coerceAtLeast(0))
+        params.y = (params.y + delta.y.roundToInt()).coerceIn(0, (bounds.height - height).coerceAtLeast(0))
+        windowManager.updateViewLayout(view, params)
+    }
+
+    private fun finishClockWidgetDrag() {
+        if (!clockWidgetDragStartedFromDialog) return
+        clockWidgetDragStartedFromDialog = false
+        startClockWidget()
+        engineController.closeDialog()
+    }
+
+    private fun createClockWidget(config: ClockWidgetConfig, x: Int, y: Int) {
+        removeClockWidgetWindow()
+        clockWidgetSessionFlow.value = ClockWidgetSession(config)
+        val owner = OverlayLifecycleOwner()
+        val composeView = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                val session by clockWidgetSessionFlow.collectAsState()
+                session?.let { current ->
+                    FloatingClockWidget(
+                        session = current,
+                        onToggle = { toggleClockWidget() },
+                        onReset = { resetClockWidget() },
+                        onClose = { removeClockWidgetWindow() },
+                        onCountdownFinished = { finishCountdownClockWidget() },
+                        onDragBy = ::moveClockWidgetDrag
+                    )
+                }
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val bounds = resolveScreenBounds()
+            val width = (230f * density).roundToInt()
+            val height = (112f * density).roundToInt()
+            this.x = x.coerceIn(0, (bounds.width - width).coerceAtLeast(0))
+            this.y = y.coerceIn(0, (bounds.height - height).coerceAtLeast(0))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        owner.onCreate()
+        clockWidgetOwner = owner
+        clockWidgetView = composeView
+        clockWidgetParams = params
+        windowManager.addView(composeView, params)
+    }
+
+    private fun startClockWidget() {
+        updateClockWidgetSession { session ->
+            if (session.isRunning) session
+            else session.copy(runStartedAtElapsedRealtime = SystemClock.elapsedRealtime())
+        }
+    }
+
+    private fun toggleClockWidget() {
+        updateClockWidgetSession { session ->
+            if (session.isRunning) {
+                val elapsed = session.elapsedBeforeCurrentRun +
+                    (SystemClock.elapsedRealtime() - session.runStartedAtElapsedRealtime!!).coerceAtLeast(0L)
+                session.copy(elapsedBeforeCurrentRun = elapsed, runStartedAtElapsedRealtime = null)
+            } else if (
+                session.config.mode == ClockWidgetMode.COUNTDOWN &&
+                session.elapsedBeforeCurrentRun >= session.config.durationMillis
+            ) {
+                session
+            } else {
+                session.copy(runStartedAtElapsedRealtime = SystemClock.elapsedRealtime())
+            }
+        }
+    }
+
+    private fun resetClockWidget() {
+        updateClockWidgetSession { session ->
+            session.copy(
+                elapsedBeforeCurrentRun = 0L,
+                runStartedAtElapsedRealtime = if (session.isRunning) {
+                    SystemClock.elapsedRealtime()
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
+    private fun finishCountdownClockWidget() {
+        updateClockWidgetSession { session ->
+            session.copy(
+                elapsedBeforeCurrentRun = session.config.durationMillis,
+                runStartedAtElapsedRealtime = null
+            )
+        }
+    }
+
+    private inline fun updateClockWidgetSession(update: (ClockWidgetSession) -> ClockWidgetSession) {
+        clockWidgetSessionFlow.value?.let { clockWidgetSessionFlow.value = update(it) }
+    }
+
+    private fun removeClockWidgetWindow() {
+        clockWidgetView?.let { view ->
+            runCatching { windowManager.removeViewImmediate(view) }
+        }
+        clockWidgetOwner?.onDestroy()
+        clockWidgetSessionFlow.value = null
+        clockWidgetView = null
+        clockWidgetParams = null
+        clockWidgetOwner = null
+        if (clockWidgetDragStartedFromDialog) {
+            clockWidgetDragStartedFromDialog = false
+            toolDialogContainer?.alpha = 1f
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Stylus Hit-Testing & Event Forwarding Helpers
     // -------------------------------------------------------------------------
@@ -2435,5 +2644,9 @@ class AnnotationOverlayPresenter(
         val statusBarEstimate = (28f * density).roundToInt()
         val navBarEstimate = (48f * density).roundToInt()
         return ScreenBounds(dm.widthPixels, dm.heightPixels, statusBarEstimate, navBarEstimate)
+    }
+
+    private companion object {
+        const val TOOL_DIALOG_IME_UPDATE_DEBOUNCE_MS = 140L
     }
 }

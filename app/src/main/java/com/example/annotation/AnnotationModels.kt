@@ -47,6 +47,8 @@ enum class AnnotationTool {
 
 enum class AnnotationToolDialogType {
     MORE_TOOLS,
+    TIMER,
+    COUNTDOWN,
     COLOR_PICKER,
     PEN_BRUSH,
     ERASER,

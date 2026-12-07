@@ -77,6 +77,8 @@ fun MoreToolsDialogCard(
     onOpenText: () -> Unit = {},
     onOpenInsert: () -> Unit = {},
     onOpenStickers: () -> Unit = {},
+    onOpenTimer: () -> Unit = {},
+    onOpenCountdown: () -> Unit = {},
     onOpenFill: () -> Unit = {},
     onToggleRuler: () -> Unit = {},
     onOpenZoom: () -> Unit = {},
@@ -154,6 +156,31 @@ fun MoreToolsDialogCard(
                             onClick = onOpenFill,
                             modifier = Modifier.weight(1f),
                             icon = { PixelMtFillIcon(modifier = Modifier.size(23.dp)) }
+                        )
+                    }
+                }
+
+                MoreToolsSectionBox(
+                    title = "Time Tools",
+                    headerIcon = { PixelClockSectionIcon(modifier = Modifier.size(15.dp)) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MoreToolTile(
+                            label = "Timer",
+                            testTag = "more_tool_timer",
+                            onClick = onOpenTimer,
+                            modifier = Modifier.weight(1f),
+                            icon = { PixelMtTimerIcon(modifier = Modifier.size(23.dp)) }
+                        )
+                        MoreToolTile(
+                            label = "Countdown",
+                            testTag = "more_tool_countdown",
+                            onClick = onOpenCountdown,
+                            modifier = Modifier.weight(1f),
+                            icon = { PixelMtCountdownIcon(modifier = Modifier.size(23.dp)) }
                         )
                     }
                 }

@@ -54,6 +54,7 @@ import com.example.ui.theme.RetroGoldCream
 import com.example.ui.theme.RetroGoldInner
 import com.example.ui.theme.RetroGoldSoft
 import com.example.ui.theme.RetroTextCream
+import com.example.ui.theme.RetroTextMuted
 import com.example.ui.theme.RetroVoid
 import kotlin.math.roundToInt
 
@@ -150,12 +151,6 @@ fun InkColorDialogCard(
             }
         }
 
-        ColorPreviewCard(
-            originalColor = initialColor,
-            color = draftColor,
-            modifier = Modifier.fillMaxWidth()
-        )
-
         if (tab == 0) {
             RecentColorRow(recentColors, draftColor, ::updateColor)
             SwatchMatrix(
@@ -163,7 +158,13 @@ fun InkColorDialogCard(
                 onSelect = ::updateColor,
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f)
             )
+            ColorValueFieldsWithPreview(color = draftColor, onColorChange = ::updateColor)
         } else {
+            ColorPreviewCard(
+                originalColor = initialColor,
+                color = draftColor,
+                modifier = Modifier.fillMaxWidth()
+            )
             SpectrumPicker(
                 hue = hue,
                 saturation = saturation,
@@ -175,9 +176,8 @@ fun InkColorDialogCard(
                     draftColor = AndroidColor.HSVToColor(floatArrayOf(hue, saturation, value))
                 }
             )
+            ColorValueFields(color = draftColor, onColorChange = ::updateColor)
         }
-
-        ColorValueFields(color = draftColor, onColorChange = ::updateColor)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -475,6 +475,27 @@ private fun HueBar(hue: Float, onHue: (Float) -> Unit) {
         drawCircle(Color(0xFF120B04), 9.dp.toPx(), Offset(x, size.height / 2f))
         drawCircle(RetroGoldCream, 7.dp.toPx(), Offset(x, size.height / 2f), style = Stroke(2.dp.toPx()))
         drawCircle(Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f))), 4.5.dp.toPx(), Offset(x, size.height / 2f))
+    }
+}
+
+@Composable
+private fun ColorValueFieldsWithPreview(color: Int, onColorChange: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .background(Color(color))
+                .border(1.5.dp, RetroGoldCream, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .testTag("ink_color_preview")
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            ColorValueFields(color = color, onColorChange = onColorChange)
+        }
     }
 }
 
