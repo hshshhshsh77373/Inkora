@@ -2301,6 +2301,7 @@ class AnnotationOverlayPresenter(
                         SelectionActionPillBar(
                             canEdit = uiState.selectedBlockId != null || uiState.selectedTextId != null,
                             canColor = uiState.selectedStrokeIds.isNotEmpty() ||
+                                uiState.selectedTapeIds.isNotEmpty() ||
                                 uiState.selectedTextId != null ||
                                 uiState.selectedBlockId != null,
                             onEdit = { engineController.editSelectedItem() },

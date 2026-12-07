@@ -19,6 +19,7 @@ import com.example.annotation.EraserMode
 import com.example.annotation.InkPoint
 import com.example.annotation.InkStroke
 import com.example.annotation.InkTape
+import com.example.annotation.InkTapeGeometry
 import com.example.annotation.InkTapeStyle
 import com.example.annotation.Ruler
 import com.example.annotation.ShapeGeometry
@@ -381,6 +382,47 @@ class ExampleRobolectricTest {
         assertTrue(controller.currentSnapshot.tapes.single().peeled)
         controller.setAllTapesPeeled(false)
         assertFalse(controller.currentSnapshot.tapes.single().peeled)
+    }
+
+    @Test
+    fun `lasso-selected tape supports bounds move color duplicate and delete`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        val tape = InkTape(
+            points = listOf(InkPoint(0.1f, 0.5f), InkPoint(0.5f, 0.5f)),
+            style = InkTapeStyle(mode = TapeMode.FREEHAND)
+        )
+        controller.addTape(tape)
+        val polygon = listOf(
+            androidx.compose.ui.geometry.Offset(0.2f, 0.45f),
+            androidx.compose.ui.geometry.Offset(0.4f, 0.45f),
+            androidx.compose.ui.geometry.Offset(0.4f, 0.55f),
+            androidx.compose.ui.geometry.Offset(0.2f, 0.55f)
+        )
+
+        assertTrue(InkTapeGeometry.intersectsPolygon(tape, polygon, 1000f, 1000f, 1f, 1f))
+        assertTrue(InkTapeGeometry.selectionBounds(tape, 1000f, 1000f, 1f, 1f) != null)
+
+        controller.setSelection(tapeIds = setOf(tape.id))
+        assertTrue(controller.state.value.hasSelection)
+        val beforeMove = controller.currentSnapshot
+        controller.translateSelectionLive(0.1f, 0f)
+        controller.commitLiveTransform(beforeMove)
+        assertEquals(0.2f, controller.currentSnapshot.tapes.single().points.first().x, 0.001f)
+
+        controller.setInkColor(0xFFAABBCC.toInt())
+        assertEquals(0xFFAABBCC.toInt(), controller.currentSnapshot.tapes.single().style.color)
+        controller.duplicateSelection()
+        assertEquals(2, controller.currentSnapshot.tapes.size)
+        assertEquals(1, controller.state.value.selectedTapeIds.size)
+        controller.deleteSelection()
+        assertEquals(1, controller.currentSnapshot.tapes.size)
+        assertFalse(controller.state.value.hasSelection)
     }
 
     @Test

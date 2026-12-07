@@ -125,7 +125,7 @@ Open **MORE** from the toolbar to access these groups:
 
 - **Speed:** configure a speed-responsive stroke, including width, sensitivity, thinning, smoothing, and top speed.
 - **Taper:** configure tapered strokes, including width, sensitivity, thinning, smoothing, and tip width.
-- **Tape:** configure the study tape's layout, pattern, width, and color. Draw it over notes to cover them; tap covered tape to peel or restore it. The dialog also provides reveal-all and cover-all actions.
+- **Tape:** configure the study tape's layout, pattern, width, and color. Draw it over notes to cover them; tap covered tape to peel or restore it. Use the lasso to select tape, then move, resize, recolor, copy, duplicate, or delete it with the selection actions. The dialog also provides reveal-all and cover-all actions.
 - When Speed, Taper, or Tape is active, its shortcut appears attached to **MORE**. Tap that shortcut to return to the previous tool. Existing lasso selections and their selection actions remain available while these tools are active.
 
 ### View & Assist

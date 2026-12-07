@@ -477,6 +477,17 @@ class AnnotationInkCanvasView(
                             dragBeforeSnapshot = controller.currentSnapshot
                             return true
                         }
+                        val hitTape = controller.currentSnapshot.tapes.lastOrNull { tape ->
+                            InkTapeGeometry.contains(
+                                tape, norm.x, norm.y, w, h, density, ui.zoom, reachDp = 4f
+                            )
+                        }
+                        if (hitTape != null) {
+                            controller.setSelection(tapeIds = setOf(hitTape.id))
+                            gesture = ActiveGesture.SELECTION_DRAG
+                            dragBeforeSnapshot = controller.currentSnapshot
+                            return true
+                        }
                         // Otherwise begin new lasso polygon/rect
                         controller.clearSelection()
                         gesture = ActiveGesture.LASSO_SELECT
@@ -868,6 +879,9 @@ class AnnotationInkCanvasView(
                             val poly = lassoPoints.toList()
                             val snap = controller.currentSnapshot
                             val hitStrokes = snap.strokes.filter { InkGeometry.intersects(it, poly) }.map { it.id }.toSet()
+                            val hitTapes = snap.tapes.filter {
+                                InkTapeGeometry.intersectsPolygon(it, poly, w, h, density, ui.zoom)
+                            }.map { it.id }.toSet()
                             val hitBlock = snap.blocks.lastOrNull {
                                 InkGeometry.contains(Offset(it.x + it.width / 2f, it.y + it.height / 2f), poly)
                             }?.id
@@ -878,9 +892,10 @@ class AnnotationInkCanvasView(
                                 InkGeometry.contains(Offset(it.x + it.width / 2f, it.y + it.height / 2f), poly)
                             }?.id
                             val selectedAnything = hitStrokes.isNotEmpty() ||
-                                hitBlock != null || hitText != null || hitImage != null
+                                hitTapes.isNotEmpty() || hitBlock != null || hitText != null || hitImage != null
                             controller.setSelection(
                                 strokeIds = hitStrokes,
+                                tapeIds = hitTapes,
                                 textId = if (hitStrokes.isEmpty() && hitBlock == null) hitText else null,
                                 blockId = if (hitStrokes.isEmpty()) hitBlock else null,
                                 imageId = if (hitStrokes.isEmpty() && hitBlock == null && hitText == null) hitImage else null
@@ -1506,6 +1521,12 @@ class AnnotationInkCanvasView(
             s.points.forEach { p ->
                 minX = min(minX, p.x * w); maxX = max(maxX, p.x * w)
                 minY = min(minY, p.y * h); maxY = max(maxY, p.y * h)
+            }
+            snap.tapes.filter { it.id in ui.selectedTapeIds }.forEach { tape ->
+                InkTapeGeometry.selectionBounds(tape, w, h, density, ui.zoom)?.let { bounds ->
+                    minX = min(minX, bounds.left); maxX = max(maxX, bounds.right)
+                    minY = min(minY, bounds.top); maxY = max(maxY, bounds.bottom)
+                }
             }
         }
         ui.selectedBlockId?.let { id ->

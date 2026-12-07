@@ -5,12 +5,78 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.compose.ui.geometry.Offset
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 object InkTapeGeometry {
+    fun selectionBounds(
+        tape: InkTape,
+        width: Float,
+        height: Float,
+        density: Float,
+        zoom: Float
+    ): RectF? {
+        if (tape.points.isEmpty()) return null
+        if (tape.style.mode == TapeMode.RECTANGLE && tape.points.size >= 2) {
+            return rectBounds(tape, width, height, density, zoom)
+        }
+        val padding = tape.style.widthDp * density / zoom.coerceAtLeast(0.1f) / 2f
+        return RectF(
+            tape.points.minOf { it.x * width } - padding,
+            tape.points.minOf { it.y * height } - padding,
+            tape.points.maxOf { it.x * width } + padding,
+            tape.points.maxOf { it.y * height } + padding
+        )
+    }
+
+    fun intersectsPolygon(
+        tape: InkTape,
+        polygon: List<Offset>,
+        width: Float,
+        height: Float,
+        density: Float,
+        zoom: Float
+    ): Boolean {
+        if (tape.points.isEmpty() || polygon.size < 3) return false
+        fun inTape(point: Offset) = contains(
+            tape, point.x, point.y, width, height, density, zoom, reachDp = 0f
+        )
+        if (polygon.any(::inTape)) return true
+        if (tape.points.any { InkGeometry.contains(Offset(it.x, it.y), polygon) }) return true
+
+        fun segmentHits(ax: Float, ay: Float, bx: Float, by: Float): Boolean {
+            val pixelLength = hypot((bx - ax) * width, (by - ay) * height)
+            val steps = kotlin.math.ceil(pixelLength / (4f * density.coerceAtLeast(0.5f))).toInt().coerceAtLeast(1)
+            return (0..steps).any { step ->
+                val fraction = step.toFloat() / steps
+                inTape(Offset(ax + (bx - ax) * fraction, ay + (by - ay) * fraction))
+            }
+        }
+        val polygonEdgesHitTape = polygon.indices.any { index ->
+            val start = polygon[index]
+            val end = polygon[(index + 1) % polygon.size]
+            segmentHits(start.x, start.y, end.x, end.y)
+        }
+        if (polygonEdgesHitTape) return true
+
+        return tape.points.indices.drop(1).any { index ->
+            val start = tape.points[index - 1]
+            val end = tape.points[index]
+            val pixelLength = hypot((end.x - start.x) * width, (end.y - start.y) * height)
+            val steps = kotlin.math.ceil(pixelLength / (4f * density.coerceAtLeast(0.5f))).toInt().coerceAtLeast(1)
+            (0..steps).any { step ->
+                val fraction = step.toFloat() / steps
+                InkGeometry.contains(
+                    Offset(start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction),
+                    polygon
+                )
+            }
+        }
+    }
+
     fun contains(
         tape: InkTape,
         x: Float,

@@ -27,6 +27,7 @@ data class AnnotationUiState(
     val hasAnnotations: Boolean = false,
     val hasClipboard: Boolean = false,
     val selectedStrokeIds: Set<String> = emptySet(),
+    val selectedTapeIds: Set<String> = emptySet(),
     val selectedTextId: String? = null,
     val selectedBlockId: String? = null,
     val selectedImageId: String? = null,
@@ -80,7 +81,8 @@ data class AnnotationUiState(
         }
 
     val hasSelection: Boolean
-        get() = selectedStrokeIds.isNotEmpty() || selectedTextId != null || selectedBlockId != null || selectedImageId != null
+        get() = selectedStrokeIds.isNotEmpty() || selectedTapeIds.isNotEmpty() ||
+            selectedTextId != null || selectedBlockId != null || selectedImageId != null
 
     val isMoreToolsHighlight: Boolean
         get() = openDialog == AnnotationToolDialogType.MORE_TOOLS ||
@@ -109,6 +111,7 @@ class AnnotationEngineController(context: Context) {
     private val redoStack = ArrayDeque<AnnotationSnapshot>()
 
     private var clipboardStrokes: List<InkStroke> = emptyList()
+    private var clipboardTapes: List<InkTape> = emptyList()
     private var clipboardText: InkText? = null
     private var clipboardBlock: InkBlock? = null
     private var clipboardImage: InkImage? = null
@@ -225,6 +228,7 @@ class AnnotationEngineController(context: Context) {
             snapshot.blocks.isNotEmpty() ||
             snapshot.tapes.isNotEmpty()
         val hasClip = clipboardStrokes.isNotEmpty() ||
+            clipboardTapes.isNotEmpty() ||
             clipboardText != null ||
             clipboardBlock != null ||
             clipboardImage != null
@@ -267,6 +271,7 @@ class AnnotationEngineController(context: Context) {
                         tool == AnnotationTool.SHAPE || tool == AnnotationTool.LASER
                     },
                     selectedStrokeIds = if (clearedSelection) emptySet() else it.selectedStrokeIds,
+                    selectedTapeIds = if (clearedSelection) emptySet() else it.selectedTapeIds,
                     selectedTextId = if (clearedSelection) null else it.selectedTextId,
                     selectedBlockId = if (clearedSelection) null else it.selectedBlockId,
                     selectedImageId = if (clearedSelection) null else it.selectedImageId
@@ -293,6 +298,7 @@ class AnnotationEngineController(context: Context) {
                 activeTool = tool,
                 openDialog = if (closeDialog) null else it.openDialog,
                 selectedStrokeIds = if (clearedSelection) emptySet() else it.selectedStrokeIds,
+                selectedTapeIds = if (clearedSelection) emptySet() else it.selectedTapeIds,
                 selectedTextId = if (clearedSelection) null else it.selectedTextId,
                 selectedBlockId = if (clearedSelection) null else it.selectedBlockId,
                 selectedImageId = if (clearedSelection) null else it.selectedImageId
@@ -572,10 +578,16 @@ class AnnotationEngineController(context: Context) {
                 block.copy(fill = (block.fill and -0x1000000) or (opaqueColor and 0x00FFFFFF))
             } else block
         }
+        val recoloredTapes = snapshot.tapes.map { tape ->
+            if (tape.id in current.selectedTapeIds) {
+                tape.copy(style = tape.style.copy(color = opaqueColor))
+            } else tape
+        }
         val nextSnapshot = snapshot.copy(
             strokes = recoloredStrokes,
             texts = recoloredTexts,
-            blocks = recoloredBlocks
+            blocks = recoloredBlocks,
+            tapes = recoloredTapes
         )
         if (nextSnapshot != before) {
             snapshot = nextSnapshot
@@ -851,6 +863,7 @@ class AnnotationEngineController(context: Context) {
         _state.update {
             it.copy(
                 selectedStrokeIds = emptySet(),
+                selectedTapeIds = emptySet(),
                 selectedTextId = null,
                 selectedImageId = null,
                 selectedBlockId = block.id,
@@ -986,6 +999,7 @@ class AnnotationEngineController(context: Context) {
         _state.update {
             it.copy(
                 selectedStrokeIds = emptySet(),
+                selectedTapeIds = emptySet(),
                 selectedBlockId = null,
                 selectedImageId = null,
                 selectedTextId = created.id,
@@ -1029,6 +1043,7 @@ class AnnotationEngineController(context: Context) {
             it.copy(
                 selectedTextId = item.id,
                 selectedStrokeIds = emptySet(),
+                selectedTapeIds = emptySet(),
                 selectedBlockId = null,
                 selectedImageId = null,
                 openDialog = null
@@ -1055,6 +1070,7 @@ class AnnotationEngineController(context: Context) {
             it.copy(
                 selectedImageId = item.id,
                 selectedStrokeIds = emptySet(),
+                selectedTapeIds = emptySet(),
                 selectedBlockId = null,
                 selectedTextId = null,
                 openDialog = null
@@ -1080,6 +1096,7 @@ class AnnotationEngineController(context: Context) {
             it.copy(
                 selectedImageId = item.id,
                 selectedStrokeIds = emptySet(),
+                selectedTapeIds = emptySet(),
                 selectedBlockId = null,
                 selectedTextId = null,
                 openDialog = null
@@ -1093,6 +1110,7 @@ class AnnotationEngineController(context: Context) {
 
     fun setSelection(
         strokeIds: Set<String> = emptySet(),
+        tapeIds: Set<String> = emptySet(),
         textId: String? = null,
         blockId: String? = null,
         imageId: String? = null
@@ -1100,6 +1118,7 @@ class AnnotationEngineController(context: Context) {
         _state.update {
             it.copy(
                 selectedStrokeIds = strokeIds,
+                selectedTapeIds = tapeIds,
                 selectedTextId = textId,
                 selectedBlockId = blockId,
                 selectedImageId = imageId
@@ -1110,6 +1129,7 @@ class AnnotationEngineController(context: Context) {
 
     fun selectAll() {
         val allStrokeIds = snapshot.strokes.map { it.id }.toSet()
+        val allTapeIds = snapshot.tapes.map { it.id }.toSet()
         val firstBlock = snapshot.blocks.lastOrNull()?.id
         val firstText = if (firstBlock == null) snapshot.texts.lastOrNull()?.id else null
         val firstImage = if (firstBlock == null && firstText == null) snapshot.images.lastOrNull()?.id else null
@@ -1117,6 +1137,7 @@ class AnnotationEngineController(context: Context) {
             it.copy(
                 activeTool = AnnotationTool.LASSO,
                 selectedStrokeIds = allStrokeIds,
+                selectedTapeIds = allTapeIds,
                 selectedBlockId = if (allStrokeIds.isEmpty()) firstBlock else null,
                 selectedTextId = if (allStrokeIds.isEmpty()) firstText else null,
                 selectedImageId = if (allStrokeIds.isEmpty()) firstImage else null,
@@ -1135,6 +1156,7 @@ class AnnotationEngineController(context: Context) {
         _state.update {
             it.copy(
                 selectedStrokeIds = emptySet(),
+                selectedTapeIds = emptySet(),
                 selectedTextId = null,
                 selectedBlockId = null,
                 selectedImageId = null
@@ -1150,6 +1172,19 @@ class AnnotationEngineController(context: Context) {
                 else s.copy(points = s.points.map { p -> p.copy(x = p.x + dxNorm, y = p.y + dyNorm) })
             }
             snapshot = snapshot.copy(strokes = moved)
+        }
+        if (cur.selectedTapeIds.isNotEmpty()) {
+            snapshot = snapshot.copy(
+                tapes = snapshot.tapes.map { tape ->
+                    if (tape.id !in cur.selectedTapeIds) tape
+                    else tape.copy(points = tape.points.map { point ->
+                        point.copy(
+                            x = (point.x + dxNorm).coerceIn(-0.2f, 1.2f),
+                            y = (point.y + dyNorm).coerceIn(-0.2f, 1.2f)
+                        )
+                    })
+                }
+            )
         }
         cur.selectedBlockId?.let { id ->
             snapshot = snapshot.copy(
@@ -1261,7 +1296,17 @@ class AnnotationEngineController(context: Context) {
                 )
             }
         }
-        snapshot = before.copy(strokes = strokes, blocks = blocks, texts = texts, images = images)
+        val tapes = before.tapes.map { tape ->
+            if (tape.id !in cur.selectedTapeIds) tape
+            else tape.copy(
+                points = tape.points.map { point ->
+                    val transformed = transformPoint(point.x, point.y)
+                    point.copy(x = transformed.x, y = transformed.y)
+                },
+                style = tape.style.copy(widthDp = tape.style.widthDp * sqrt(safeScaleX * safeScaleY))
+            )
+        }
+        snapshot = before.copy(strokes = strokes, blocks = blocks, texts = texts, images = images, tapes = tapes)
         onCanvasInvalidated?.invoke()
     }
 
@@ -1327,6 +1372,35 @@ class AnnotationEngineController(context: Context) {
                 }
             )
         }
+        if (cur.selectedTapeIds.isNotEmpty()) {
+            val selected = snapshot.tapes.filter { it.id in cur.selectedTapeIds }
+            val points = selected.flatMap { it.points }
+            if (points.isNotEmpty()) {
+                val centerX = (points.minOf { it.x } + points.maxOf { it.x }) / 2f
+                val centerY = (points.minOf { it.y } + points.maxOf { it.y }) / 2f
+                val scaleX = if (flipX) -scale else scale
+                val scaleY = if (flipY) -scale else scale
+                val angle = Math.toRadians(rotation.toDouble())
+                val cosine = cos(angle).toFloat()
+                val sine = sin(angle).toFloat()
+                snapshot = snapshot.copy(
+                    tapes = snapshot.tapes.map { tape ->
+                        if (tape.id !in cur.selectedTapeIds) tape
+                        else tape.copy(
+                            points = tape.points.map { point ->
+                                val x = (point.x - centerX) * scaleX
+                                val y = (point.y - centerY) * scaleY
+                                point.copy(
+                                    x = (centerX + x * cosine - y * sine).coerceIn(0f, 1f),
+                                    y = (centerY + x * sine + y * cosine).coerceIn(0f, 1f)
+                                )
+                            },
+                            style = tape.style.copy(widthDp = (tape.style.widthDp * scale).coerceIn(1f, 500f))
+                        )
+                    }
+                )
+            }
+        }
         pushHistory(before)
     }
 
@@ -1334,6 +1408,7 @@ class AnnotationEngineController(context: Context) {
         val cur = _state.value
         if (!cur.hasSelection) return
         clipboardStrokes = snapshot.strokes.filter { it.id in cur.selectedStrokeIds }
+        clipboardTapes = snapshot.tapes.filter { it.id in cur.selectedTapeIds }
         clipboardText = cur.selectedTextId?.let { id -> snapshot.texts.firstOrNull { it.id == id } }
         clipboardBlock = cur.selectedBlockId?.let { id -> snapshot.blocks.firstOrNull { it.id == id } }
         clipboardImage = cur.selectedImageId?.let { id -> snapshot.images.firstOrNull { it.id == id } }
@@ -1346,7 +1421,8 @@ class AnnotationEngineController(context: Context) {
     }
 
     fun pasteClipboard() {
-        val hasClip = clipboardStrokes.isNotEmpty() || clipboardText != null || clipboardBlock != null || clipboardImage != null
+        val hasClip = clipboardStrokes.isNotEmpty() || clipboardTapes.isNotEmpty() ||
+            clipboardText != null || clipboardBlock != null || clipboardImage != null
         if (!hasClip) return
         val before = snapshot
         val dx = 0.035f
@@ -1357,6 +1433,15 @@ class AnnotationEngineController(context: Context) {
                 points = s.points.map { p ->
                     p.copy(x = (p.x + dx).coerceIn(0f, 1f), y = (p.y + dy).coerceIn(0f, 1f))
                 }
+            )
+        }
+        val pastedTapes = clipboardTapes.map { tape ->
+            tape.copy(
+                id = UUID.randomUUID().toString(),
+                points = tape.points.map { point ->
+                    point.copy(x = (point.x + dx).coerceIn(0f, 1f), y = (point.y + dy).coerceIn(0f, 1f))
+                },
+                peeled = false
             )
         }
         val pastedText = clipboardText?.let {
@@ -1371,6 +1456,7 @@ class AnnotationEngineController(context: Context) {
 
         snapshot = snapshot.copy(
             strokes = snapshot.strokes + pastedStrokes,
+            tapes = snapshot.tapes + pastedTapes,
             texts = snapshot.texts + listOfNotNull(pastedText),
             blocks = snapshot.blocks + listOfNotNull(pastedBlock),
             images = snapshot.images + listOfNotNull(pastedImage)
@@ -1379,6 +1465,7 @@ class AnnotationEngineController(context: Context) {
             it.copy(
                 activeTool = AnnotationTool.LASSO,
                 selectedStrokeIds = pastedStrokes.map { s -> s.id }.toSet(),
+                selectedTapeIds = pastedTapes.map { tape -> tape.id }.toSet(),
                 selectedTextId = pastedText?.id,
                 selectedBlockId = pastedBlock?.id,
                 selectedImageId = pastedImage?.id,
@@ -1394,6 +1481,7 @@ class AnnotationEngineController(context: Context) {
         val before = snapshot
         snapshot = snapshot.copy(
             strokes = snapshot.strokes.filterNot { it.id in cur.selectedStrokeIds },
+            tapes = snapshot.tapes.filterNot { it.id in cur.selectedTapeIds },
             texts = snapshot.texts.filterNot { it.id == cur.selectedTextId },
             blocks = snapshot.blocks.filterNot { it.id == cur.selectedBlockId },
             images = snapshot.images.filterNot { it.id == cur.selectedImageId }
