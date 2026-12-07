@@ -123,6 +123,9 @@ class FloatingScreenshotService : Service() {
             onSaveCaptureRequested = {
                 performFullScreenCapture(fromToolbarSave = true)
             },
+            onSaveCaptureWithoutStatusBarRequested = {
+                performFullScreenCapture(fromToolbarSave = true, removeStatusBar = true)
+            },
             onPickImageRequested = {
                 launchAnnotationImagePicker()
             }
@@ -443,7 +446,10 @@ class FloatingScreenshotService : Service() {
         }
     }
 
-    private fun performFullScreenCapture(fromToolbarSave: Boolean = false) {
+    private fun performFullScreenCapture(
+        fromToolbarSave: Boolean = false,
+        removeStatusBar: Boolean = false
+    ) {
         if (!captureManager.hasActiveProjection()) {
             relaunchProjectionConsent()
             return
@@ -470,7 +476,11 @@ class FloatingScreenshotService : Service() {
                 }
             },
             onBitmapCaptured = { bitmap ->
-                effectsPresenter.saveAndPresentCapture(bitmap, recycleSource = true)
+                effectsPresenter.saveAndPresentCapture(
+                    bitmap,
+                    recycleSource = true,
+                    removeStatusBar = removeStatusBar
+                )
                 if (!fromToolbarSave) {
                     serviceScope.launch {
                         justSavedFlow.value = true

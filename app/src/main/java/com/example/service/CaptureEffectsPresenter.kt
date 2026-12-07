@@ -40,6 +40,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+internal fun cropTopInset(bitmap: Bitmap, topInsetPx: Int): Bitmap {
+    require(topInsetPx > 0) { "Top system-bar inset must be greater than zero" }
+    require(topInsetPx < bitmap.height) { "Top system-bar inset exceeds capture height" }
+    return Bitmap.createBitmap(
+        bitmap,
+        0,
+        topInsetPx,
+        bitmap.width,
+        bitmap.height - topInsetPx
+    )
+}
+
 class CaptureEffectsPresenter(
     private val context: Context,
     private val windowManager: WindowManager,
@@ -74,41 +86,76 @@ class CaptureEffectsPresenter(
     private var gridWindowY: Int? = null
     private var viewerExtentPx: Float = 0f
 
-    fun saveAndPresentCapture(bitmap: Bitmap, recycleSource: Boolean = true) {
+    fun saveAndPresentCapture(
+        bitmap: Bitmap,
+        recycleSource: Boolean = true,
+        removeStatusBar: Boolean = false
+    ) {
         scope.launch {
             val snapshot = preferences.getSnapshot()
-            val shotNumber = preferences.incrementSessionShotCount(snapshot.sessionName)
-            ScreenshotTileService.requestSync(context)
+            val bitmapToSave = try {
+                if (removeStatusBar) {
+                    val topInset = withContext(Dispatchers.Default) { resolveTopSystemInsetPx() }
+                    withContext(Dispatchers.Default) { cropTopInset(bitmap, topInset) }
+                } else {
+                    bitmap
+                }
+            } catch (error: Exception) {
+                if (recycleSource && !bitmap.isRecycled) bitmap.recycle()
+                Toast.makeText(
+                    context,
+                    "Could not remove status bar: ${error.localizedMessage ?: "Unknown error"}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            try {
+                val shotNumber = preferences.incrementSessionShotCount(snapshot.sessionName)
+                ScreenshotTileService.requestSync(context)
 
-            val saveResult = withContext(Dispatchers.IO) {
-                try {
+                val saveResult = withContext(Dispatchers.IO) {
                     SafStorageHelper.saveScreenshotBitmap(
                         context = context,
-                        bitmap = bitmap,
+                        bitmap = bitmapToSave,
                         treeUriString = snapshot.folderTreeUriString,
                         rawSessionName = snapshot.sessionName,
                         shotNumber = shotNumber,
                         format = snapshot.captureFormat
                     )
-                } finally {
-                    if (recycleSource) {
-                        bitmap.recycle()
-                    }
                 }
-            }
 
-            saveResult.onSuccess { saved ->
-                showShutterFlash()
-                showQuickPreviewPill(saved, snapshot.sessionName)
-            }.onFailure { err ->
-                preferences.decrementSessionShotCount(snapshot.sessionName)
-                ScreenshotTileService.requestSync(context)
-                Toast.makeText(
-                    context,
-                    "Save failed: ${err.localizedMessage ?: "Unknown error"}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                saveResult.onSuccess { saved ->
+                    showShutterFlash()
+                    showQuickPreviewPill(saved, snapshot.sessionName)
+                }.onFailure { err ->
+                    preferences.decrementSessionShotCount(snapshot.sessionName)
+                    ScreenshotTileService.requestSync(context)
+                    Toast.makeText(
+                        context,
+                        "Save failed: ${err.localizedMessage ?: "Unknown error"}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                if (bitmapToSave !== bitmap && !bitmapToSave.isRecycled) bitmapToSave.recycle()
+                if (recycleSource && !bitmap.isRecycled) bitmap.recycle()
             }
+        }
+    }
+
+    private fun resolveTopSystemInsetPx(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()
+            ).top
+        } else {
+            val statusBarHeightId = context.resources.getIdentifier(
+                "status_bar_height",
+                "dimen",
+                "android"
+            )
+            check(statusBarHeightId != 0) { "System status bar height is unavailable" }
+            context.resources.getDimensionPixelSize(statusBarHeightId)
         }
     }
 

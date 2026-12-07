@@ -501,6 +501,7 @@ class AnnotationOverlayPresenter(
     private val onMainOrbVisibilityChanged: (Boolean) -> Unit = {},
     private val onStylusInterceptionRequested: (Boolean) -> Unit = {},
     private val onSaveCaptureRequested: () -> Unit = {},
+    private val onSaveCaptureWithoutStatusBarRequested: () -> Unit = {},
     private val onPickImageRequested: () -> Unit = {},
     private val onPickScreenColorRequested: (Int, ScreenColorSamplingCallbacks) -> Boolean = { _, _ -> false }
 ) {
@@ -1278,6 +1279,9 @@ class AnnotationOverlayPresenter(
                             engineController.addStickyNote()
                         },
                         onSaveCapture = { onSaveCaptureRequested() },
+                        onSaveCaptureWithoutStatusBar = {
+                            onSaveCaptureWithoutStatusBarRequested()
+                        },
                         onToggleMore = {
                             engineController.toggleDialog(AnnotationToolDialogType.MORE_TOOLS)
                         },

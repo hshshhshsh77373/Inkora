@@ -267,6 +267,7 @@ fun FloatingAnnotationToolbarWindowContent(
     onClearAllAnnotations: () -> Unit,
     onAddSticky: () -> Unit,
     onSaveCapture: () -> Unit,
+    onSaveCaptureWithoutStatusBar: () -> Unit = onSaveCapture,
     onToggleMore: () -> Unit,
     onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
@@ -343,6 +344,7 @@ fun FloatingAnnotationToolbarWindowContent(
         onClearAllAnnotations = onClearAllAnnotations,
         onAddSticky = onAddSticky,
         onSaveCapture = onSaveCapture,
+        onSaveCaptureWithoutStatusBar = onSaveCaptureWithoutStatusBar,
         onToggleMore = onToggleMore,
         onDeactivateMoreTool = onDeactivateMoreTool,
         onUndo = onUndo,
@@ -671,6 +673,7 @@ private fun FloatingAnnotationToolbar(
     onClearAllAnnotations: () -> Unit,
     onAddSticky: () -> Unit,
     onSaveCapture: () -> Unit,
+    onSaveCaptureWithoutStatusBar: () -> Unit,
     onToggleMore: () -> Unit,
     onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
@@ -847,6 +850,7 @@ private fun FloatingAnnotationToolbar(
                         onClearAllAnnotations = onClearAllAnnotations,
                         onAddSticky = onAddSticky,
                         onSaveCapture = onSaveCapture,
+                        onSaveCaptureWithoutStatusBar = onSaveCaptureWithoutStatusBar,
                         onToggleMore = onToggleMore,
                         onDeactivateMoreTool = onDeactivateMoreTool,
                         onUndo = onUndo,
@@ -915,6 +919,7 @@ private fun FloatingAnnotationToolbar(
                         onClearAllAnnotations = onClearAllAnnotations,
                         onAddSticky = onAddSticky,
                         onSaveCapture = onSaveCapture,
+                        onSaveCaptureWithoutStatusBar = onSaveCaptureWithoutStatusBar,
                         onToggleMore = onToggleMore,
                         onDeactivateMoreTool = onDeactivateMoreTool,
                         onUndo = onUndo,
@@ -945,6 +950,7 @@ private fun ToolbarToolsItems(
     onClearAllAnnotations: () -> Unit,
     onAddSticky: () -> Unit,
     onSaveCapture: () -> Unit,
+    onSaveCaptureWithoutStatusBar: () -> Unit,
     onToggleMore: () -> Unit,
     onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
@@ -1037,6 +1043,7 @@ private fun ToolbarToolsItems(
         label = "SAVE",
         testTag = "toolbar_btn_save",
         onClick = onSaveCapture,
+        onDoubleClick = onSaveCaptureWithoutStatusBar,
         icon = { PixelSaveIcon(modifier = Modifier.size(21.dp)) }
     )
 
@@ -1367,12 +1374,14 @@ private fun ToolbarSelectableToolTile(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ToolbarStandardTile(
     label: String,
     testTag: String,
     isHighlighted: Boolean = false,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    onDoubleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     icon: @Composable () -> Unit
 ) {
@@ -1442,16 +1451,33 @@ private fun ToolbarStandardTile(
                 translationY = pressOffsetY * density
                 alpha = if (enabled) 1f else 0.42f
             }
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button
-            ) {
-                tapAnimKey += 1
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick?.invoke()
-            }
+            .then(
+                if (onDoubleClick != null) {
+                    Modifier.combinedClickable(
+                        enabled = enabled,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = {
+                            tapAnimKey += 1
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick?.invoke()
+                        },
+                        onDoubleClick = onDoubleClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        enabled = enabled,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button
+                    ) {
+                        tapAnimKey += 1
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick?.invoke()
+                    }
+                }
+            )
             .testTag(testTag)
             .semantics { contentDescription = label },
         fillTop = fillTop,

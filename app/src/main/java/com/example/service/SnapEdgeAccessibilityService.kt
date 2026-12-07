@@ -128,6 +128,9 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
             onSaveCaptureRequested = {
                 performFullScreenCapture(fromToolbarSave = true)
             },
+            onSaveCaptureWithoutStatusBarRequested = {
+                performFullScreenCapture(fromToolbarSave = true, removeStatusBar = true)
+            },
             onPickImageRequested = {
                 launchAnnotationImagePicker()
             },
@@ -364,13 +367,19 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
         windowManager.addView(composeView, params)
     }
 
-    private fun performFullScreenCapture(fromToolbarSave: Boolean = false) {
+    private fun performFullScreenCapture(
+        fromToolbarSave: Boolean = false,
+        removeStatusBar: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Toast.makeText(this, "Requires Android 11+ for zero-prompt capture", Toast.LENGTH_SHORT).show()
             return
         }
         if (isCapturingFlow.value) return
-        captureWithAccessibility(fromToolbarSave = fromToolbarSave)
+        captureWithAccessibility(
+            fromToolbarSave = fromToolbarSave,
+            removeStatusBar = removeStatusBar
+        )
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -467,7 +476,10 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun captureWithAccessibility(fromToolbarSave: Boolean = false) {
+    private fun captureWithAccessibility(
+        fromToolbarSave: Boolean = false,
+        removeStatusBar: Boolean = false
+    ) {
         dismissLongPressPanel()
         effectsPresenter.dismissQuickPreviewPill()
         isCapturingFlow.value = true
@@ -514,7 +526,11 @@ class SnapEdgeAccessibilityService : AccessibilityService() {
                             return
                         }
 
-                        effectsPresenter.saveAndPresentCapture(bmp, recycleSource = true)
+                        effectsPresenter.saveAndPresentCapture(
+                            bmp,
+                            recycleSource = true,
+                            removeStatusBar = removeStatusBar
+                        )
                         if (!fromToolbarSave) {
                             serviceScope.launch {
                                 justSavedFlow.value = true

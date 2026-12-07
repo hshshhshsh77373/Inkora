@@ -3,10 +3,12 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.provider.DocumentsContract
 import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.SafStorageHelper
+import com.example.service.cropTopInset
 import com.example.annotation.AnnotationEngineController
 import com.example.annotation.AnnotationTool
 import com.example.annotation.AnnotationToolDialogType
@@ -38,6 +40,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+    @Test
+    fun `cropping the status bar removes only the top capture rows`() {
+        val source = Bitmap.createBitmap(2, 4, Bitmap.Config.ARGB_8888)
+        source.setPixel(0, 0, android.graphics.Color.RED)
+        source.setPixel(0, 1, android.graphics.Color.GREEN)
+        source.setPixel(0, 2, android.graphics.Color.BLUE)
+        source.setPixel(0, 3, android.graphics.Color.WHITE)
+
+        val cropped = cropTopInset(source, 1)
+
+        assertEquals(3, cropped.height)
+        assertEquals(android.graphics.Color.GREEN, cropped.getPixel(0, 0))
+        assertEquals(android.graphics.Color.BLUE, cropped.getPixel(0, 1))
+        assertEquals(4, source.height)
+        cropped.recycle()
+        source.recycle()
+    }
 
     @Test
     fun `shape library groups and ordering match reference presets`() {
