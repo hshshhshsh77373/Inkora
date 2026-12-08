@@ -11,9 +11,13 @@
         tools:ignore="ScopedStorage" />
 
     <queries>
+        <package android:name="com.floatcalc.app" />
         <package android:name="com.google.android.apps.nbu.files" />
         <package android:name="com.google.android.documentsui" />
         <package android:name="com.android.documentsui" />
+        <intent>
+            <action android:name="com.floatcalc.app.action.TOGGLE_DIRECT_CALCULATOR" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="vnd.android.document/directory" />

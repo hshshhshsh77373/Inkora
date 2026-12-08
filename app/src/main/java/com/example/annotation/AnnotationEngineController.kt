@@ -57,6 +57,7 @@ data class AnnotationUiState(
     // View & Assist
     val isRulerVisible: Boolean = false,
     val isFocusMode: Boolean = false,
+    val isCalculatorActive: Boolean = false,
     val zoom: Float = 1f,
     val panX: Float = 0f,
     val panY: Float = 0f,
@@ -90,7 +91,8 @@ data class AnnotationUiState(
             activeTool == AnnotationTool.FILL ||
             activeTool == AnnotationTool.PAN ||
             isRulerVisible ||
-            isFocusMode
+            isFocusMode ||
+            isCalculatorActive
 }
 
 /**
@@ -706,6 +708,10 @@ class AnnotationEngineController(context: Context) {
 
     fun toggleFocusMode() {
         _state.update { it.copy(isFocusMode = !it.isFocusMode, openDialog = null) }
+    }
+
+    fun toggleCalculatorActive() {
+        _state.update { it.copy(isCalculatorActive = !it.isCalculatorActive) }
     }
 
     fun exitFocusMode() {

@@ -113,7 +113,7 @@ import kotlin.math.sin
 
 enum class ToolbarDockEdge { NONE, LEFT, RIGHT }
 
-enum class ActiveMoreToolShortcut { FILL, RULER, ZOOM, FOCUS, SPEED, TAPER, TAPE }
+enum class ActiveMoreToolShortcut { FILL, RULER, ZOOM, FOCUS, SPEED, TAPER, TAPE, CALCULATOR }
 
 data class SavedToolbarState(
     val xPx: Float,
@@ -385,6 +385,7 @@ fun AnnotationToolDialogWindowContent(
     onBeginClockWidgetDrag: (ClockWidgetConfig, Offset) -> Unit,
     onMoveClockWidgetDrag: (Offset) -> Unit,
     onFinishClockWidgetDrag: () -> Unit,
+    onToggleCalculator: () -> Unit,
     onDismiss: () -> Unit,
     onSizeChanged: (IntSize) -> Unit
 ) {
@@ -439,6 +440,10 @@ fun AnnotationToolDialogWindowContent(
                 isTapeActive = uiState.activeTool == AnnotationTool.TAPE,
                 hasClipboard = uiState.hasClipboard,
                 onOpenText = { controller.openTextDialog(null) },
+                onOpenCalculator = {
+                    onDismiss()
+                    onToggleCalculator()
+                },
                 onOpenInsert = { controller.openDialog(AnnotationToolDialogType.INSERT) },
                 onOpenStickers = { controller.openDialog(AnnotationToolDialogType.STICKERS) },
                 onOpenTimer = { controller.openDialog(AnnotationToolDialogType.TIMER) },
@@ -1054,6 +1059,7 @@ private fun ToolbarToolsItems(
             uiState.activeTool == AnnotationTool.PAN || kotlin.math.abs(uiState.zoom - 1f) > 0.03f
         },
         ActiveMoreToolShortcut.FOCUS.takeIf { uiState.isFocusMode },
+        ActiveMoreToolShortcut.CALCULATOR.takeIf { uiState.isCalculatorActive },
         ActiveMoreToolShortcut.SPEED.takeIf { uiState.activeTool == AnnotationTool.SPEED },
         ActiveMoreToolShortcut.TAPER.takeIf { uiState.activeTool == AnnotationTool.TAPER },
         ActiveMoreToolShortcut.TAPE.takeIf { uiState.activeTool == AnnotationTool.TAPE }
@@ -1162,6 +1168,7 @@ private fun ActiveMoreToolShortcutButton(
         ActiveMoreToolShortcut.SPEED -> "Speed"
         ActiveMoreToolShortcut.TAPER -> "Taper"
         ActiveMoreToolShortcut.TAPE -> "Tape"
+        ActiveMoreToolShortcut.CALCULATOR -> "Calculator"
     }
 
     PixelSurfaceBox(
@@ -1194,6 +1201,7 @@ private fun ActiveMoreToolShortcutButton(
             ActiveMoreToolShortcut.SPEED -> PixelMtSpeedIcon(Modifier.size(16.dp))
             ActiveMoreToolShortcut.TAPER -> PixelMtTaperIcon(Modifier.size(16.dp))
             ActiveMoreToolShortcut.TAPE -> PixelMtTapeIcon(Modifier.size(16.dp))
+            ActiveMoreToolShortcut.CALCULATOR -> PixelMtCalculatorIcon(Modifier.size(16.dp))
         }
     }
 }

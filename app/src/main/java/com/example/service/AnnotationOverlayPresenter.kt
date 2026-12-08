@@ -3,7 +3,10 @@ package com.example.service
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
@@ -23,6 +26,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -102,6 +106,7 @@ private class ColorSamplingView(
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
     }
+
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
@@ -1291,6 +1296,7 @@ class AnnotationOverlayPresenter(
                                 ActiveMoreToolShortcut.RULER -> engineController.toggleRuler()
                                 ActiveMoreToolShortcut.ZOOM -> engineController.resetZoom()
                                 ActiveMoreToolShortcut.FOCUS -> engineController.exitFocusMode()
+                                ActiveMoreToolShortcut.CALCULATOR -> toggleFloatCalc()
                                 ActiveMoreToolShortcut.SPEED,
                                 ActiveMoreToolShortcut.TAPER,
                                 ActiveMoreToolShortcut.TAPE ->
@@ -1771,6 +1777,19 @@ class AnnotationOverlayPresenter(
         }
     }
 
+    private fun toggleFloatCalc() {
+        val intent = Intent("com.floatcalc.app.action.TOGGLE_DIRECT_CALCULATOR").apply {
+            setPackage("com.floatcalc.app")
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+            engineController.toggleCalculatorActive()
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "FloatCalc is not installed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun buildToolDialogFlags(focusable: Boolean): Int {
         return if (focusable) {
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
@@ -1853,6 +1872,7 @@ class AnnotationOverlayPresenter(
                         onBeginClockWidgetDrag = ::beginClockWidgetDrag,
                         onMoveClockWidgetDrag = ::moveClockWidgetDrag,
                         onFinishClockWidgetDrag = ::finishClockWidgetDrag,
+                        onToggleCalculator = ::toggleFloatCalc,
                         onDismiss = { engineController.closeDialog() },
                         onSizeChanged = { measured ->
                             if (measured.width > 0 && measured.height > 0 && measured != toolDialogSize) {

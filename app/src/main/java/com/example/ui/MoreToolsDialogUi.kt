@@ -67,7 +67,7 @@ import com.example.ui.theme.RetroVoid
 
 /**
  * Pixel-identical "More Tools" connected dialog opened from the floating annotation toolbar's MORE button.
- * Calculator and Settings are intentionally inert; the other tiles invoke their supplied tool actions.
+ * Settings is intentionally inert; the other tiles invoke their supplied tool actions.
  */
 @Composable
 fun MoreToolsDialogCard(
@@ -81,6 +81,7 @@ fun MoreToolsDialogCard(
     isTapeActive: Boolean = false,
     hasClipboard: Boolean = false,
     onOpenText: () -> Unit = {},
+    onOpenCalculator: () -> Unit = {},
     onOpenInsert: () -> Unit = {},
     onOpenStickers: () -> Unit = {},
     onOpenTimer: () -> Unit = {},
@@ -287,7 +288,7 @@ fun MoreToolsDialogCard(
                     }
                 }
 
-                // Section 3: Utilities (4 tiles; Calculator & Settings intentionally press-animation only for now)
+                // Section 3: Utilities
                 MoreToolsSectionBox(
                     title = "Utilities",
                     headerIcon = { PixelWrenchSectionIcon(modifier = Modifier.size(15.dp)) }
@@ -299,6 +300,7 @@ fun MoreToolsDialogCard(
                         MoreToolTile(
                             label = "Calculator",
                             testTag = "more_tool_calculator",
+                            onClick = onOpenCalculator,
                             modifier = Modifier.weight(1f),
                             icon = { PixelMtCalculatorIcon(modifier = Modifier.size(23.dp)) }
                         )
