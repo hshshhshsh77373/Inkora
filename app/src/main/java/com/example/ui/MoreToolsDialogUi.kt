@@ -67,7 +67,7 @@ import com.example.ui.theme.RetroVoid
 
 /**
  * Pixel-identical "More Tools" connected dialog opened from the floating annotation toolbar's MORE button.
- * Settings is intentionally inert; the other tiles invoke their supplied tool actions.
+ * The tiles invoke their supplied tool actions.
  */
 @Composable
 fun MoreToolsDialogCard(
@@ -318,12 +318,6 @@ fun MoreToolsDialogCard(
                             onClick = onOpenClearAll,
                             modifier = Modifier.weight(1f),
                             icon = { PixelMtClearAllIcon(modifier = Modifier.size(23.dp)) }
-                        )
-                        MoreToolTile(
-                            label = "Settings",
-                            testTag = "more_tool_settings",
-                            modifier = Modifier.weight(1f),
-                            icon = { PixelMtSettingsIcon(modifier = Modifier.size(23.dp)) }
                         )
                     }
                 }

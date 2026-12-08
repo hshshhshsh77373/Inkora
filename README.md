@@ -141,7 +141,6 @@ Open **MORE** from the toolbar to access these groups:
 - **Paste:** paste available clipboard content.
 - **Clear All:** open the clear-all confirmation dialog.
 - **Calculator:** toggle the external FloatCalc floating calculator directly over Inkora. Its shortcut appears above **MORE** while active; tap it again to hide the calculator. FloatCalc must be installed, and it handles its own overlay permission request.
-- **Settings** is currently a visual placeholder and does not open a functional tool.
 
 ## Floating gallery and preview
 
