@@ -181,6 +181,7 @@ class AnnotationInkCanvasView(
         val ui = controller.state.value
         val isStylus = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
             event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
+        if (!isStylus && ui.fingerInputBlocked) return true
         if (!isStylus && !ui.fingerDraws && ui.activeTool != AnnotationTool.PAN) {
             if (isRulerFingerInteraction(event)) {
                 return handleCanvasMotionEvent(event, fromGlobalStylus = false)

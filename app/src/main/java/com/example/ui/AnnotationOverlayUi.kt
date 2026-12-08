@@ -272,6 +272,7 @@ fun FloatingAnnotationToolbarWindowContent(
     onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onToggleFingerInputBlocked: () -> Unit,
     onToggleStylusPointerOverlay: () -> Unit,
     onEyeHideAnnotations: () -> Unit,
     onCollapseHide: () -> Unit,
@@ -349,6 +350,7 @@ fun FloatingAnnotationToolbarWindowContent(
         onDeactivateMoreTool = onDeactivateMoreTool,
         onUndo = onUndo,
         onRedo = onRedo,
+        onToggleFingerInputBlocked = onToggleFingerInputBlocked,
         onToggleStylusPointerOverlay = onToggleStylusPointerOverlay,
         onEyeHideAnnotations = onEyeHideAnnotations,
         onCollapseHide = onCollapseHide,
@@ -683,6 +685,7 @@ private fun FloatingAnnotationToolbar(
     onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onToggleFingerInputBlocked: () -> Unit,
     onToggleStylusPointerOverlay: () -> Unit,
     onEyeHideAnnotations: () -> Unit,
     onCollapseHide: () -> Unit,
@@ -860,6 +863,7 @@ private fun FloatingAnnotationToolbar(
                         onDeactivateMoreTool = onDeactivateMoreTool,
                         onUndo = onUndo,
                         onRedo = onRedo,
+                        onToggleFingerInputBlocked = onToggleFingerInputBlocked,
                         onEyeHideAnnotations = onEyeHideAnnotations,
                         onToggleStylusPointerOverlay = onToggleStylusPointerOverlay,
                         onColorButtonPositioned = onColorButtonPositioned
@@ -929,6 +933,7 @@ private fun FloatingAnnotationToolbar(
                         onDeactivateMoreTool = onDeactivateMoreTool,
                         onUndo = onUndo,
                         onRedo = onRedo,
+                        onToggleFingerInputBlocked = onToggleFingerInputBlocked,
                         onEyeHideAnnotations = onEyeHideAnnotations,
                         onToggleStylusPointerOverlay = onToggleStylusPointerOverlay,
                         onColorButtonPositioned = onColorButtonPositioned
@@ -960,6 +965,7 @@ private fun ToolbarToolsItems(
     onDeactivateMoreTool: (ActiveMoreToolShortcut) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onToggleFingerInputBlocked: () -> Unit,
     onEyeHideAnnotations: () -> Unit,
     onToggleStylusPointerOverlay: () -> Unit,
     onColorButtonPositioned: (Rect) -> Unit
@@ -1143,7 +1149,20 @@ private fun ToolbarToolsItems(
         label = "EYE",
         testTag = "toolbar_btn_eye",
         onClick = onEyeHideAnnotations,
-        icon = { PixelEyeIcon(modifier = Modifier.size(21.dp)) }
+        onDoubleClick = onToggleFingerInputBlocked,
+        icon = {
+            Box(contentAlignment = Alignment.Center) {
+                PixelEyeIcon(modifier = Modifier.size(21.dp))
+                if (uiState.fingerInputBlocked) {
+                    FingerInputBlockedBadge(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-10).dp),
+                        onClick = onToggleFingerInputBlocked
+                    )
+                }
+            }
+        }
     )
 
     // 13. Live Active Stylus status pill (tap toggles near-pointer stylus overlay; toolbar stays unchanged)
@@ -1203,6 +1222,49 @@ private fun ActiveMoreToolShortcutButton(
             ActiveMoreToolShortcut.TAPE -> PixelMtTapeIcon(Modifier.size(16.dp))
             ActiveMoreToolShortcut.CALCULATOR -> PixelMtCalculatorIcon(Modifier.size(16.dp))
         }
+    }
+}
+
+@Composable
+private fun FingerInputBlockedBadge(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Canvas(
+        modifier = modifier
+            .size(20.dp)
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .testTag("finger_input_blocked_badge")
+            .semantics { contentDescription = "Restore finger input passthrough" }
+    ) {
+        val cream = Color(0xFFFFF0B8)
+        val red = Color(0xFFFF5B55)
+        val iconSize = size.minDimension * 0.6f
+        val offset = (size.minDimension - iconSize) / 2f
+        val stroke = iconSize * 0.11f
+        drawRoundRect(
+            color = cream,
+            topLeft = Offset(offset + iconSize * 0.36f, offset + iconSize * 0.06f),
+            size = Size(iconSize * 0.24f, iconSize * 0.54f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke, stroke)
+        )
+        drawRoundRect(
+            color = cream,
+            topLeft = Offset(offset + iconSize * 0.20f, offset + iconSize * 0.42f),
+            size = Size(iconSize * 0.62f, iconSize * 0.46f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke, stroke)
+        )
+        drawLine(
+            color = red,
+            start = Offset(offset + iconSize * 0.08f, offset + iconSize * 0.90f),
+            end = Offset(offset + iconSize * 0.92f, offset + iconSize * 0.08f),
+            strokeWidth = stroke * 1.5f
+        )
     }
 }
 

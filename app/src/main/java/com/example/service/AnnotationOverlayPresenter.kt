@@ -1305,6 +1305,7 @@ class AnnotationOverlayPresenter(
                         },
                         onUndo = { engineController.undo() },
                         onRedo = { engineController.redo() },
+                        onToggleFingerInputBlocked = { engineController.toggleFingerInputBlocked() },
                         onToggleStylusPointerOverlay = { toggleStylusPointerOverlay() },
                         onEyeHideAnnotations = { hideAnnotationsWithEyeIcon() },
                         onCollapseHide = { hideToolbarKeepAnnotating() },

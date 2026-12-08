@@ -100,7 +100,7 @@ The toolbar can be moved and docked vertically or horizontally. Its main control
 | **Save** | Save a screenshot. See [Save button gestures](#save-button-gestures). |
 | **More** | Open the additional tools listed below. |
 | **Undo / Redo** | Move backward or forward through annotation changes. |
-| **Eye** | Hide annotations and pause annotation input; use the floating eye control to restore them. |
+| **Eye** | Single tap hides annotations and pauses annotation input; use the floating eye control to restore them. Double-tap toggles finger-input blocking. When enabled, finger touches are blocked instead of passing through to the app underneath, a crossed-out finger badge appears above Eye, and stylus input continues to work. Double-tap Eye again or tap the badge to restore the normal finger passthrough behavior. |
 
 The toolbar's hide control has two gestures: **single tap** collapses the toolbar while leaving the annotation canvas active; **long press** flips the toolbar between horizontal and vertical. Use the grip to move it. The toolbar also includes a stylus-pointer overlay toggle.
 

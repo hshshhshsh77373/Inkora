@@ -342,6 +342,27 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `eye double tap toggle blocks and restores finger passthrough`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = AnnotationEngineController(context)
+        assertFalse(controller.state.value.fingerInputBlocked)
+        assertFalse(controller.needsCanvasTouchWindow)
+
+        controller.toggleFingerInputBlocked()
+        assertTrue(controller.state.value.fingerInputBlocked)
+        assertTrue(controller.needsCanvasTouchWindow)
+
+        controller.toggleFingerInputBlocked()
+        assertFalse(controller.state.value.fingerInputBlocked)
+        assertFalse(controller.needsCanvasTouchWindow)
+    }
+
+    @Test
     fun `tape style persists and tape peeling participates in undo history`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("inkora_annotation_prefs", Context.MODE_PRIVATE)

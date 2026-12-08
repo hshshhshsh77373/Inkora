@@ -58,6 +58,7 @@ data class AnnotationUiState(
     val isRulerVisible: Boolean = false,
     val isFocusMode: Boolean = false,
     val isCalculatorActive: Boolean = false,
+    val fingerInputBlocked: Boolean = false,
     val zoom: Float = 1f,
     val panX: Float = 0f,
     val panY: Float = 0f,
@@ -212,7 +213,8 @@ class AnnotationEngineController(context: Context) {
         get() = snapshot
 
     val needsCanvasTouchWindow: Boolean
-        get() = _state.value.fingerDraws ||
+        get() = _state.value.fingerInputBlocked ||
+            _state.value.fingerDraws ||
             _state.value.activeTool in setOf(AnnotationTool.PAN, AnnotationTool.TAPE) ||
             ruler.visible
 
@@ -712,6 +714,11 @@ class AnnotationEngineController(context: Context) {
 
     fun toggleCalculatorActive() {
         _state.update { it.copy(isCalculatorActive = !it.isCalculatorActive) }
+    }
+
+    fun toggleFingerInputBlocked() {
+        _state.update { it.copy(fingerInputBlocked = !it.fingerInputBlocked) }
+        onCanvasTouchabilityChanged?.invoke()
     }
 
     fun exitFocusMode() {
