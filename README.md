@@ -32,7 +32,9 @@ Inkora is an Android floating annotation and screenshot app with a pixel-retro i
 | **Floating orb** | Open the annotation toolbar. | Capture the full screen with the current save settings. | Open save, session, format, Gallery, and Files controls. |
 | **Toolbar SAVE** | Save the regular full-screen image, including the status bar. | Save with the top status-bar area cropped. | — |
 | **Toolbar ERASE** | Select the eraser. | Clear all annotations. | — |
+| **Toolbar EYE** | Hide annotations and pause annotation input; use the floating eye control to restore them. | Toggle finger-input blocking; tap the crossed-out finger badge to restore finger passthrough. | — |
 | **Toolbar hide (`>>`)** | Collapse the toolbar and keep the canvas active. | — | Flip between horizontal and vertical toolbar layouts. |
+| **Active shortcut above MORE** | Turn off/toggle the corresponding More tool, reset zoom, or toggle FloatCalc, depending on the shortcut. | — | — |
 | **Timer/countdown preview** | — | — | Drag to place the floating widget at the chosen position. |
 
 ## Install and permissions
@@ -100,9 +102,9 @@ The toolbar can be moved and docked vertically or horizontally. Its main control
 | **Save** | Save a screenshot. See [Save button gestures](#save-button-gestures). |
 | **More** | Open the additional tools listed below. |
 | **Undo / Redo** | Move backward or forward through annotation changes. |
-| **Eye** | Single tap hides annotations and pauses annotation input; use the floating eye control to restore them. Double-tap toggles finger-input blocking. When enabled, finger touches are blocked instead of passing through to the app underneath, a crossed-out finger badge appears above Eye, and stylus input continues to work. Double-tap Eye again or tap the badge to restore the normal finger passthrough behavior. |
+| **Eye** | Single tap hides annotations and pauses annotation input; use the floating eye control to restore them. Double-tap toggles finger-input blocking. When enabled, finger touches are blocked instead of passing through to the app underneath, a crossed-out finger badge appears above Eye, and stylus input continues to work. Double-tap Eye again or tap the badge to restore normal finger passthrough. |
 
-The toolbar's hide control has two gestures: **single tap** collapses the toolbar while leaving the annotation canvas active; **long press** flips the toolbar between horizontal and vertical. Use the grip to move it. The toolbar also includes a stylus-pointer overlay toggle.
+If Brush, Erase, or Lasso is not active, its first tap selects it and the next tap opens its settings; tapping an already active one toggles its settings dialog. Selecting Shapes or Laser opens its settings immediately. Color opens the color picker; Sticky creates a note and opens its editor. The toolbar's hide control has two gestures: **single tap** collapses the toolbar while leaving the annotation canvas active; **long press** flips the toolbar between horizontal and vertical. Use the grip to move it. The stylus status pill toggles the stylus-pointer overlay.
 
 ## More Tools
 
@@ -126,7 +128,7 @@ Open **MORE** from the toolbar to access these groups:
 - **Speed:** configure a speed-responsive stroke, including width, sensitivity, thinning, smoothing, and top speed.
 - **Taper:** configure tapered strokes, including width, sensitivity, thinning, smoothing, and tip width.
 - **Tape:** configure the study tape's layout, pattern, width, and color. Draw it over notes to cover them; tap covered tape to peel or restore it. Use the lasso to select tape, then move, resize, recolor, copy, duplicate, or delete it with the selection actions. The dialog also provides reveal-all and cover-all actions.
-- When Speed, Taper, or Tape is active, its shortcut appears attached to **MORE**. Tap that shortcut to return to the previous tool. Existing lasso selections and their selection actions remain available while these tools are active.
+- Active More tools show a shortcut above **MORE**: **Fill** returns to the previous tool; **Ruler** toggles the ruler off; **Zoom** resets to 100%; **Focus** exits focus mode; **Speed**, **Taper**, and **Tape** return to the previous tool; **Calculator** sends FloatCalc its toggle command. The Calculator shortcut is shown according to Inkora's tap-driven state and is removed on the next toggle tap. Existing lasso selections and their selection actions remain available while Speed, Taper, or Tape is active.
 
 ### View & Assist
 
@@ -146,7 +148,7 @@ Open **MORE** from the toolbar to access these groups:
 
 - After saving, a quick preview appears temporarily. Open it to view the capture; the preview also offers delete and share actions.
 - Open **Gallery** from the orb control panel to browse images in the selected gallery folder.
-- The gallery grid floats over other apps and can be moved or resized. Select an image to open the floating viewer; swipe between images, move or resize the viewer, or delete an image from it.
+- The gallery grid floats over other apps and can be moved or resized. Select an image to open the floating viewer. In the viewer, **pinch** to zoom, **double-tap** to zoom in or reset, and drag to pan while zoomed. At the default zoom, swipe horizontally to change images; hold-drag or drag vertically to move the viewer. The viewer can also be resized, and its delete action removes the current image.
 - The gallery folder is a browsing setting and is separate from the capture save folder.
 
 ## Build and test
